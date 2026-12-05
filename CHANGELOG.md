@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to Alidade are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- Cost attribution wired through the operator and CLI: `alidade cost`, monthly
+  allocation by namespace, and `EstimatedMonthlySavings` on recommendations.
+- Trivy and Gitleaks security workflow with SARIF upload.
+- Contributing guide, code of conduct, security policy, issue and PR templates,
+  CODEOWNERS, Dependabot, and branch-protection tooling.
+- Open-source governance, roadmap, support policy, compatibility policy, and
+  label taxonomy.
+
+### Changed
+
+- Commit signing is encouraged for contributors and required for releases; DCO
+  sign-off is required for pull-request commits.
+- Go module now requires Go 1.26; Go dependencies updated to address CVE
+  findings.
+- Containers run as non-root with read-only root filesystems, dropped
+  capabilities, and a `RuntimeDefault` seccomp profile.
+
+### Fixed
+
+- `alidade report` now surfaces `SAVINGS/MO`.

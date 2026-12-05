@@ -189,10 +189,21 @@ spec:
   push, pull request, and a weekly schedule. Trivy findings are uploaded to the
   GitHub Security tab.
 
+## Community
+
+- [Contributing](CONTRIBUTING.md)
+- [Governance](GOVERNANCE.md)
+- [Roadmap](ROADMAP.md)
+- [Support](SUPPORT.md)
+- [Security policy](SECURITY.md)
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+
 ## Contributing
 
-Issues and pull requests are welcome while the project is early. Run `make all`
-before opening a PR and sign your commits.
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the development workflow, DCO,
+review rules, and compatibility policy. Commit signing is encouraged but not
+required for contributors; maintainers sign their commits and release tags.
+Security issues go through [`SECURITY.md`](SECURITY.md), not public issues.
 
 ## License
 
