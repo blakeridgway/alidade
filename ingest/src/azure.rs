@@ -16,9 +16,7 @@ pub fn load_export(path: &Path) -> Result<Vec<CostRecord>> {
         Box::new(file)
     };
 
-    let mut rdr = csv::ReaderBuilder::new()
-        .flexible(true)
-        .from_reader(reader);
+    let mut rdr = csv::ReaderBuilder::new().flexible(true).from_reader(reader);
     let headers = rdr.headers().context("read CSV headers")?.clone();
     let index = Index::new(&headers);
 
