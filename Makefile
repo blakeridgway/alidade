@@ -2,7 +2,7 @@ BINARY      ?= alidade
 IMG         ?= ghcr.io/blakeridgway/alidade-operator:dev
 INGEST_IMG  ?= ghcr.io/blakeridgway/alidade-ingest:dev
 
-.PHONY: all check build test vet fmt fmt-check lint rust-check rust-test helm-lint labels install-crds build-images clean
+.PHONY: all check build test vet fmt fmt-check lint rust-check rust-test helm-lint labels install-crds build-images clean help
 
 all: check
 
@@ -50,3 +50,22 @@ build-images:
 
 clean:
 	rm -rf bin ingest/target
+
+help:
+	@echo "Available targets:"
+	@echo "  all           Run full check suite (default)"
+	@echo "  check         Run fmt-check, lint, build, test, rust-test, and helm-lint"
+	@echo "  build         Build Go binaries"
+	@echo "  test          Run Go tests with race detector"
+	@echo "  vet           Run go vet"
+	@echo "  fmt           Format Go and Rust code"
+	@echo "  fmt-check     Check Go and Rust formatting"
+	@echo "  lint          Run go vet and cargo clippy"
+	@echo "  rust-check    Run cargo check in ingest/"
+	@echo "  rust-test     Run cargo test in ingest/"
+	@echo "  helm-lint     Lint Helm chart in charts/alidade"
+	@echo "  labels        Create repository labels"
+	@echo "  install-crds  Apply CRD manifests with kubectl"
+	@echo "  build-images  Build operator and ingest Docker images"
+	@echo "  clean         Remove build artifacts"
+	@echo "  help          Show this help message"
