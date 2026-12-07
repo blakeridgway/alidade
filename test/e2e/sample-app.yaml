@@ -1,0 +1,23 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: idle
+  labels:
+    app.kubernetes.io/name: idle
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: idle
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: idle
+    spec:
+      containers:
+        - name: idle
+          image: registry.k8s.io/pause:3.9
+          resources:
+            requests:
+              cpu: 500m
+              memory: 128Mi

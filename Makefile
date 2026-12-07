@@ -2,7 +2,7 @@ BINARY      ?= alidade
 IMG         ?= ghcr.io/blakeridgway/alidade-operator:dev
 INGEST_IMG  ?= ghcr.io/blakeridgway/alidade-ingest:dev
 
-.PHONY: all check build test vet fmt fmt-check lint rust-check rust-test helm-lint labels install-crds build-images clean help
+.PHONY: all check build test vet fmt fmt-check lint rust-check rust-test helm-lint e2e labels install-crds build-images clean help
 
 all: check
 
@@ -38,6 +38,9 @@ rust-test:
 helm-lint:
 	helm lint charts/alidade
 
+e2e:
+	./test/e2e/run.sh
+
 labels:
 	./scripts/create-labels.sh
 
@@ -64,6 +67,7 @@ help:
 	@echo "  rust-check    Run cargo check in ingest/"
 	@echo "  rust-test     Run cargo test in ingest/"
 	@echo "  helm-lint     Lint Helm chart in charts/alidade"
+	@echo "  e2e           Run kind + Prometheus end-to-end smoke test"
 	@echo "  labels        Create repository labels"
 	@echo "  install-crds  Apply CRD manifests with kubectl"
 	@echo "  build-images  Build operator and ingest Docker images"

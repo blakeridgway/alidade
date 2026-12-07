@@ -152,6 +152,9 @@ Maintainers use `area/*`, `kind/*`, `good first issue`, `help wanted`, and
   `ingest/src` and `testdata/`.
 - `make all` runs the same checks as CI: formatting, vet, build, Go tests,
   Rust fmt/clippy/tests, and Helm lint.
+- `make e2e` runs the kind + Prometheus smoke test. It needs Docker, takes
+  roughly 10–15 minutes, and deletes its own cluster. See
+  [docs/e2e.md](docs/e2e.md).
 
 CI additionally runs Trivy and Gitleaks via the `Security` workflow, plus the
 DCO and PR-title checks.

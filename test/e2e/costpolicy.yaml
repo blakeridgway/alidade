@@ -1,0 +1,13 @@
+apiVersion: alidade.example.com/v1alpha1
+kind: CostPolicy
+metadata:
+  name: e2e
+spec:
+  # Replaced by run.sh with the in-cluster Prometheus service URL.
+  prometheusURL: __PROMETHEUS_URL__
+  lookbackWindow: 10m
+  cpuThresholdPercent: 50
+  memoryThresholdPercent: 50
+  ignoreNamespaces:
+    - monitoring
+  dryRun: true
