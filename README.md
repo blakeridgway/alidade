@@ -143,6 +143,7 @@ spec:
   cpuThresholdPercent: 50
   memoryThresholdPercent: 50
   allocationStrategy: requests   # requests | usage
+  ignoreNamespaces: [monitoring]
   dryRun: true
   ttlDefault: 72h
   gitops:
@@ -158,12 +159,14 @@ spec:
 - `dryRun` defaults to true; recommendations are advisory.
 - `cpuThresholdPercent` and `memoryThresholdPercent` define what counts as
   over-requested.
+- `ignoreNamespaces` adds to the built-in ignore list (`kube-system`,
+  `kube-public`, `kube-node-lease`, `alidade-system`).
 - `gitops` describes the repository the PR publisher will target (planned).
 
 ## How it works
 
-1. The operator lists Deployments and computes requested CPU/memory from the
-   pod template.
+1. The operator lists Deployments, skips the built-in ignore list and any
+   `ignoreNamespaces`, and computes requested CPU/memory from the pod template.
 2. It queries Prometheus for P95 usage over `lookbackWindow`.
 3. If usage falls below the configured threshold, it creates a
    `RightsizingRecommendation` with the current and proposed requests.

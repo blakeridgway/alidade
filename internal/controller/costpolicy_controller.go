@@ -95,6 +95,9 @@ func (r *CostPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	window := promDuration(lookback)
 	for i := range deployments.Items {
 		d := &deployments.Items[i]
+		if namespaceIgnored(d.Namespace, policy.Spec.IgnoreNamespaces) {
+			continue
+		}
 		if d.Spec.Replicas == nil || *d.Spec.Replicas == 0 {
 			continue
 		}

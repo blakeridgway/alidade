@@ -40,6 +40,10 @@ func (in *CostPolicySpec) DeepCopyInto(out *CostPolicySpec) {
 	if in.TTLDefault != nil {
 		out.TTLDefault = &metav1.Duration{Duration: in.TTLDefault.Duration}
 	}
+	if in.IgnoreNamespaces != nil {
+		out.IgnoreNamespaces = make([]string, len(in.IgnoreNamespaces))
+		copy(out.IgnoreNamespaces, in.IgnoreNamespaces)
+	}
 }
 
 // DeepCopy returns a deep copy of the receiver.

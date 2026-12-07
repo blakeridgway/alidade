@@ -44,6 +44,9 @@ type CostPolicySpec struct {
 	MemoryThresholdPercent int32 `json:"memoryThresholdPercent,omitempty"`
 	// AllocationStrategy is either "requests" or "usage".
 	AllocationStrategy string `json:"allocationStrategy,omitempty"`
+	// IgnoreNamespaces adds to the built-in ignore list (kube-system,
+	// kube-public, kube-node-lease, alidade-system).
+	IgnoreNamespaces []string `json:"ignoreNamespaces,omitempty"`
 	// DryRun suppresses all outbound writes when true.
 	DryRun bool `json:"dryRun,omitempty"`
 	// TTLDefault is applied to annotated namespaces without an explicit expiry.

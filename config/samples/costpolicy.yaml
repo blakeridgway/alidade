@@ -9,6 +9,8 @@ spec:
   cpuThresholdPercent: 50
   memoryThresholdPercent: 50
   allocationStrategy: requests
+  ignoreNamespaces:
+    - monitoring
   dryRun: true
   ttlDefault: 72h
   gitops:
