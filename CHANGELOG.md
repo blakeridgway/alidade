@@ -10,6 +10,8 @@ All notable changes to Alidade are documented here. The format follows
 
 - Cost attribution wired through the operator and CLI: `alidade cost`, monthly
   allocation by namespace, and `EstimatedMonthlySavings` on recommendations.
+- The operator ignores system namespaces by default, with extra ignores
+  configurable through `CostPolicy.spec.ignoreNamespaces`.
 - Trivy and Gitleaks security workflow with SARIF upload.
 - Contributing guide, code of conduct, security policy, issue and PR templates,
   CODEOWNERS, Dependabot, and branch-protection tooling.

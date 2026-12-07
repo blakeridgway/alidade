@@ -48,6 +48,10 @@ spec:
                 allocationStrategy:
                   type: string
                   enum: [requests, usage]
+                ignoreNamespaces:
+                  type: array
+                  items:
+                    type: string
                 dryRun:
                   type: boolean
                 ttlDefault:
