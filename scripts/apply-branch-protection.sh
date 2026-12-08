@@ -32,6 +32,8 @@ gh api -X PUT "repos/$repo/branches/main/protection" \
       "build",
       "test",
       "rust",
+      "govulncheck",
+      "cargo-audit",
       "helm",
       "dco",
       "pr-title",

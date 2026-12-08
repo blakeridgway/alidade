@@ -15,6 +15,8 @@ All notable changes to Alidade are documented here. The format follows
 - Kind-based end-to-end smoke test that installs kube-prometheus-stack and
   Alidade, deploys an over-requested workload, and asserts a rightsizing
   recommendation.
+- CI runs govulncheck and cargo audit on pull requests and `main`; triage
+  guidance is in `docs/audits.md`.
 - Trivy and Gitleaks security workflow with SARIF upload.
 - Contributing guide, code of conduct, security policy, issue and PR templates,
   CODEOWNERS, Dependabot, and branch-protection tooling.
@@ -25,11 +27,12 @@ All notable changes to Alidade are documented here. The format follows
 
 - Commit signing is encouraged for contributors and required for releases; DCO
   sign-off is required for pull-request commits.
-- Go module now requires Go 1.26; Go dependencies updated to address CVE
-  findings.
+- Go module now requires Go 1.26.11; Go dependencies updated to address CVE
+  findings, including standard-library advisories reported by govulncheck.
 - Containers run as non-root with read-only root filesystems, dropped
   capabilities, and a `RuntimeDefault` seccomp profile.
 
 ### Fixed
 
 - `alidade report` now surfaces `SAVINGS/MO`.
+- Updated `serde_json` to 1.0.157 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650.

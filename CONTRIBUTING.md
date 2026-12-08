@@ -30,7 +30,7 @@ reporting.
 
 To run the local checks (`make all`), you need:
 
-- Go 1.26+ (the version declared in `go.mod`)
+- Go 1.26.11+ (the version declared in `go.mod`)
 - Rust stable with the `rustfmt` and `clippy` components
 - Helm 3.x (CI pins 3.22.1)
 - a C toolchain for `go test -race`
@@ -155,9 +155,12 @@ Maintainers use `area/*`, `kind/*`, `good first issue`, `help wanted`, and
 - `make e2e` runs the kind + Prometheus smoke test. It needs Docker, takes
   roughly 10–15 minutes, and deletes its own cluster. See
   [docs/e2e.md](docs/e2e.md).
+- `make audit` runs govulncheck and cargo audit; see
+  [docs/audits.md](docs/audits.md).
 
-CI additionally runs Trivy and Gitleaks via the `Security` workflow, plus the
-DCO and PR-title checks.
+CI additionally runs Trivy and Gitleaks via the `Security` workflow,
+govulncheck and cargo audit, plus the DCO and PR-title checks. See
+[docs/audits.md](docs/audits.md) for triage.
 
 ## Releases
 

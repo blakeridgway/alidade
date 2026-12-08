@@ -1,6 +1,6 @@
 module github.com/blakeridgway/alidade
 
-go 1.26.0
+go 1.26.11
 
 require (
 	github.com/shopspring/decimal v1.6.0

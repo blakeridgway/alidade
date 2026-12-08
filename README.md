@@ -81,7 +81,7 @@ testdata/              Azure export fixtures
 
 ## Prerequisites
 
-- Go 1.26+
+- Go 1.26.11+
 - Rust stable (1.83+)
 - Helm 3.x
 - `kubectl`, plus a cluster with Prometheus for the operator
@@ -190,6 +190,8 @@ spec:
 - `make all` runs the Go build, Rust check, tests, and Helm lint.
 - `make e2e` runs the kind + Prometheus smoke test; see
   [`docs/e2e.md`](docs/e2e.md).
+- `make audit` runs govulncheck and cargo audit; see
+  [`docs/audits.md`](docs/audits.md).
 - CI runs Trivy (vulnerabilities, misconfiguration, secrets) and Gitleaks on
   push, pull request, and a weekly schedule. Trivy findings are uploaded to the
   GitHub Security tab.
