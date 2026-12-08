@@ -188,6 +188,8 @@ spec:
 - Commits are signed with a FIDO2 YubiKey. Setup lives in
   [`docs/signing.md`](docs/signing.md).
 - `make all` runs the Go build, Rust check, tests, and Helm lint.
+- `make e2e` runs the kind + Prometheus smoke test; see
+  [`docs/e2e.md`](docs/e2e.md).
 - CI runs Trivy (vulnerabilities, misconfiguration, secrets) and Gitleaks on
   push, pull request, and a weekly schedule. Trivy findings are uploaded to the
   GitHub Security tab.

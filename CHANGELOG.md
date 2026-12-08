@@ -12,6 +12,9 @@ All notable changes to Alidade are documented here. The format follows
   allocation by namespace, and `EstimatedMonthlySavings` on recommendations.
 - The operator ignores system namespaces by default, with extra ignores
   configurable through `CostPolicy.spec.ignoreNamespaces`.
+- Kind-based end-to-end smoke test that installs kube-prometheus-stack and
+  Alidade, deploys an over-requested workload, and asserts a rightsizing
+  recommendation.
 - Trivy and Gitleaks security workflow with SARIF upload.
 - Contributing guide, code of conduct, security policy, issue and PR templates,
   CODEOWNERS, Dependabot, and branch-protection tooling.
