@@ -2,7 +2,7 @@ BINARY      ?= alidade
 IMG         ?= ghcr.io/blakeridgway/alidade-operator:dev
 INGEST_IMG  ?= ghcr.io/blakeridgway/alidade-ingest:dev
 
-.PHONY: all check build test vet fmt fmt-check lint rust-check rust-test helm-lint e2e labels install-crds build-images clean help
+.PHONY: all check build test vet fmt fmt-check lint rust-check rust-test helm-lint e2e audit labels install-crds build-images clean help
 
 all: check
 
@@ -28,6 +28,10 @@ fmt-check:
 lint:
 	go vet ./...
 	cd ingest && cargo clippy --all-targets -- -D warnings
+
+audit:
+	go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+	cd ingest && cargo audit
 
 rust-check:
 	cd ingest && cargo check
@@ -68,6 +72,7 @@ help:
 	@echo "  rust-test     Run cargo test in ingest/"
 	@echo "  helm-lint     Lint Helm chart in charts/alidade"
 	@echo "  e2e           Run kind + Prometheus end-to-end smoke test"
+	@echo "  audit         Run govulncheck and cargo audit"
 	@echo "  labels        Create repository labels"
 	@echo "  install-crds  Apply CRD manifests with kubectl"
 	@echo "  build-images  Build operator and ingest Docker images"

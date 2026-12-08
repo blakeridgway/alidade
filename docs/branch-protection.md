@@ -9,7 +9,7 @@
 | Required approvals | 1 |
 | Dismiss stale approvals | yes |
 | Require CODEOWNERS review | yes |
-| Required checks | `build`, `test`, `rust`, `helm`, `dco`, `pr-title`, `Trivy (vulns, misconfig, secrets)`, `Gitleaks (secret scan)` |
+| Required checks | `build`, `test`, `rust`, `govulncheck`, `cargo-audit`, `helm`, `dco`, `pr-title`, `Trivy (vulns, misconfig, secrets)`, `Gitleaks (secret scan)` |
 | Require branches up to date | yes |
 | Require conversation resolution | yes |
 | Require signed commits | **no** (encouraged; releases and maintainer commits are signed) |

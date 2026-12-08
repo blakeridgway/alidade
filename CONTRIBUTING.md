@@ -155,9 +155,12 @@ Maintainers use `area/*`, `kind/*`, `good first issue`, `help wanted`, and
 - `make e2e` runs the kind + Prometheus smoke test. It needs Docker, takes
   roughly 10–15 minutes, and deletes its own cluster. See
   [docs/e2e.md](docs/e2e.md).
+- `make audit` runs govulncheck and cargo audit; see
+  [docs/audits.md](docs/audits.md).
 
-CI additionally runs Trivy and Gitleaks via the `Security` workflow, plus the
-DCO and PR-title checks.
+CI additionally runs Trivy and Gitleaks via the `Security` workflow,
+govulncheck and cargo audit, plus the DCO and PR-title checks. See
+[docs/audits.md](docs/audits.md) for triage.
 
 ## Releases
 

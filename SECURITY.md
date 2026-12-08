@@ -41,6 +41,8 @@ Out of scope:
 ## Hardening in place
 
 - CI runs Trivy (vulnerabilities, misconfiguration, secrets) and Gitleaks.
+- CI runs govulncheck and cargo audit on every PR and push to `main`; see
+  [docs/audits.md](docs/audits.md).
 - RBAC is least privilege; the TTL reaper is the only identity with namespace
   delete rights.
 - Commits and release tags are signed.
