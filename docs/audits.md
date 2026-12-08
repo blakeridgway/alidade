@@ -49,6 +49,10 @@ the module, fixed version, and call stack.
 4. If no fix exists, document the exposure and a tracking issue in the PR. Do
    not blanket-ignore the finding.
 
+Standard-library findings (for example, `net/http@go1.26`) are fixed by updating
+the Go toolchain, not with `go get`. Raise the `go` directive and the CI Go
+version together.
+
 An advisory in an unused package may not appear; `govulncheck` reports reachable
 vulnerabilities.
 
@@ -87,5 +91,6 @@ default; review them and fix the lockfile when practical.
 
 ## Current pins
 
+- Go 1.26.11 (CI reads `go.mod` via `actions/setup-go`)
 - `govulncheck` v1.10.0
 - `cargo-audit` 0.23.0

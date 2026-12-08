@@ -27,8 +27,8 @@ All notable changes to Alidade are documented here. The format follows
 
 - Commit signing is encouraged for contributors and required for releases; DCO
   sign-off is required for pull-request commits.
-- Go module now requires Go 1.26; Go dependencies updated to address CVE
-  findings.
+- Go module now requires Go 1.26.11; Go dependencies updated to address CVE
+  findings, including standard-library advisories reported by govulncheck.
 - Containers run as non-root with read-only root filesystems, dropped
   capabilities, and a `RuntimeDefault` seccomp profile.
 

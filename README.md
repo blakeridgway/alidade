@@ -81,7 +81,7 @@ testdata/              Azure export fixtures
 
 ## Prerequisites
 
-- Go 1.26+
+- Go 1.26.11+
 - Rust stable (1.83+)
 - Helm 3.x
 - `kubectl`, plus a cluster with Prometheus for the operator
