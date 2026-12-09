@@ -144,6 +144,20 @@ Maintainers use `area/*`, `kind/*`, `good first issue`, `help wanted`, and
 - Avoid new dependencies unless they earn their place.
 - Keep generated files (CRDs, deepcopy, lockfiles) in sync.
 
+### Editor settings
+
+The repository ships an `.editorconfig` for consistent whitespace:
+
+- Go and `go.mod`: tabs (displayed as four columns)
+- Rust: four spaces
+- YAML, JSON, Markdown, shell: two spaces
+- Makefile: tabs
+- UTF-8, LF line endings, and a final newline
+- Markdown preserves trailing whitespace because two spaces are a hard line break
+
+Most editors support EditorConfig natively or with a plugin. `gofmt`, `cargo
+fmt`, and `helm lint` remain the source of truth for formatting.
+
 ## Testing
 
 - Go logic gets unit tests. Controller behavior should gain envtest coverage as

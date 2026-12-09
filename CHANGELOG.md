@@ -17,6 +17,8 @@ All notable changes to Alidade are documented here. The format follows
   recommendation.
 - Quickstart guide for kind and kube-prometheus-stack that ends in a
   `RightsizingRecommendation`.
+- `.editorconfig` for consistent whitespace and line endings across Go, Rust,
+  YAML, Markdown, and repository tooling.
 - CI runs govulncheck and cargo audit on pull requests and `main`; triage
   guidance is in `docs/audits.md`.
 - Trivy and Gitleaks security workflow with SARIF upload.
