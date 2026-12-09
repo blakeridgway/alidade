@@ -21,6 +21,22 @@ Azure Cost Export ──► Blob Storage ──► alidade-ingest (Rust) ──/
 alidade (CLI) ──► reads CRs + ingest ──► reports, diffs, TTL management
 ```
 
+## How it works
+
+1. The operator lists Deployments, skips the default ignore list and any
+   `ignoreNamespaces`, and computes requested CPU/memory from the pod template.
+2. It queries Prometheus for P95 usage over `lookbackWindow`.
+3. If usage falls below the configured threshold, it creates a
+   `RightsizingRecommendation` with the current and proposed requests.
+4. The planned Forgejo publisher turns a recommendation into a pull request
+   against the GitOps repository, keeping Argo CD / Flux authoritative.
+5. `alidade-ingest` parses Azure Cost Management exports, normalizes them, and
+   serves cost records. When `ingestEndpoint` is set, the operator derives a
+   cost-per-core-month and fills `EstimatedMonthlySavings`; `alidade cost`
+   allocates spend by request-hours. See [attribution.md](attribution.md).
+6. Namespaces annotated with `alidade.io/expires-at` are eligible for the
+   planned, separate, least-privilege TTL worker.
+
 ## Responsibilities
 
 | Component | Owns | Does not own |
@@ -30,17 +46,39 @@ alidade (CLI) ──► reads CRs + ingest ──► reports, diffs, TTL managem
 | `alidade-ingest` | Azure export parsing, normalization, cost series | Kubernetes access |
 | `alidade-ttl` | namespace expiry | other deletes |
 
+## Repository layout
+
+```
+api/v1alpha1/          CRD types and deepcopy
+cmd/operator/          Controller manager
+cmd/alidade/           CLI (cobra)
+internal/controller/   CostPolicy reconciler
+internal/promql/       Prometheus HTTP client
+internal/attribution/  Proportional cost allocation
+internal/report/       Request weights and savings math
+internal/costclient/   Ingest client
+internal/ttl/          Namespace expiry logic
+contracts/cost/v1/     Protobuf contract
+ingest/                Rust Azure-export ETL service
+config/                CRDs, RBAC, samples
+charts/alidade/        Helm chart
+scripts/               Repository tooling
+test/e2e/              kind + Prometheus smoke test
+docs/                  Guides and reference
+testdata/              Azure export fixtures
+```
+
 ## Design decisions
 
 1. **GitOps-native remediation.** The operator never patches running
    workloads. Recommendations become pull requests against the repository that
    owns the manifests, so Argo CD / Flux stays authoritative.
 2. **Advisory by default.** `spec.dryRun` defaults to true. Only namespaces
-   carrying `alidade.io/expires-at` are reaped automatically, and the reaper
+   carrying `alidade.io/expires-at` are eligible for the planned reaper, which
    runs under a separate ServiceAccount with namespace `delete` rights.
 3. **Proportional allocation.** Azure exports cost per Azure resource, not per
    namespace. Alidade allocates cluster cost by request-hours and reports the
-   remainder as `cluster-overhead`. See `docs/attribution.md`.
+   remainder as `cluster-overhead`. See [attribution.md](attribution.md).
 4. **Missing data is neutral.** If Prometheus returns nothing, the reconciler
    treats usage as equal to the current request rather than recommending a
    cut.
