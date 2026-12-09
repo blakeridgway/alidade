@@ -15,6 +15,8 @@ All notable changes to Alidade are documented here. The format follows
 - Kind-based end-to-end smoke test that installs kube-prometheus-stack and
   Alidade, deploys an over-requested workload, and asserts a rightsizing
   recommendation.
+- Quickstart guide for kind and kube-prometheus-stack that ends in a
+  `RightsizingRecommendation`.
 - CI runs govulncheck and cargo audit on pull requests and `main`; triage
   guidance is in `docs/audits.md`.
 - Trivy and Gitleaks security workflow with SARIF upload.
