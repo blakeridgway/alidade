@@ -55,8 +55,8 @@ async fn costs(State(store): State<Store>) -> Json<Vec<normalize::CostRecord>> {
 async fn metrics(State(store): State<Store>) -> String {
     format!(
         "# HELP alidade_ingest_records_total Number of cost records loaded.\n\
-         # TYPE alidade_ingest_records_total gauge\n\
-         alidade_ingest_records_total {}\n",
+        # TYPE alidade_ingest_records_total gauge\n\
+        alidade_ingest_records_total {}\n",
         store.len()
     )
 }
