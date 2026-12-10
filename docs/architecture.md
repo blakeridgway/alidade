@@ -36,8 +36,8 @@ alidade (CLI) ──► reads CRs + ingest ──► reports, diffs, TTL managem
    serves cost records. When `ingestEndpoint` is set, the operator derives a
    cost-per-core-month and fills `EstimatedMonthlySavings`; `alidade cost`
    allocates spend by request-hours. See [attribution.md](attribution.md).
-6. Namespaces annotated with `alidade.io/expires-at` are eligible for the
-   planned, separate, least-privilege TTL worker.
+6. Namespaces annotated with `alidade.io/expires-at` are reaped by the opt-in,
+   least-privilege TTL worker.
 
 ## Diagrams
 
@@ -55,7 +55,7 @@ flowchart LR
     Op -.->|"planned PR"| Git["Forgejo GitOps Repo"]
     Git -.->|"sync"| Argo["Argo CD / Flux"]
     Argo -.->|"apply manifests"| Cluster["Kubernetes Cluster"]
-    K8s -.->|"alidade.io/expires-at (planned)"| TTL["alidade-ttl reaper"]
+    K8s -->|"alidade.io/expires-at"| TTL["alidade-ttl reaper"]
 ```
 
 ### Reconcile and cost attribution sequence
@@ -82,6 +82,22 @@ sequenceDiagram
     CLI->>Ingest: GET /costs
     CLI-->>CLI: Compute request-hour attribution & savings report
 ```
+
+## TTL reaper
+
+The reaper is an opt-in, separate deployment with its own `ServiceAccount`. It
+only considers namespaces annotated with `alidade.io/expires-at` (RFC3339):
+
+- it emits a `ReapWarning` event when a namespace enters the warning window
+  (default one hour before expiry);
+- it emits a `Reaped` event at expiry and deletes the namespace;
+- with dry-run enabled (the default), it emits the event and leaves the
+  namespace in place.
+
+Enable it with `ttlReaper.enabled=true`; set `ttlReaper.dryRun=false` to allow
+deletion. The operator role does not have namespace delete rights. Override
+`ttlReaper.image.repository` and `tag` when building the image locally with
+`make build-images`.
 
 ## Responsibilities
 
@@ -120,8 +136,8 @@ testdata/              Azure export fixtures
    workloads. Recommendations become pull requests against the repository that
    owns the manifests, so Argo CD / Flux stays authoritative.
 2. **Advisory by default.** `spec.dryRun` defaults to true. Only namespaces
-   carrying `alidade.io/expires-at` are eligible for the planned reaper, which
-   runs under a separate ServiceAccount with namespace `delete` rights.
+   carrying `alidade.io/expires-at` are eligible for the reaper, which runs
+   under a separate ServiceAccount with namespace `delete` rights.
 3. **Proportional allocation.** Azure exports cost per Azure resource, not per
    namespace. Alidade allocates cluster cost by request-hours and reports the
    remainder as `cluster-overhead`. See [attribution.md](attribution.md).

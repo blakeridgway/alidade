@@ -29,3 +29,21 @@ ingest:
       memory: 128Mi
     limits:
       memory: 256Mi
+
+ttlReaper:
+  # Opt-in: deletes namespaces annotated with alidade.io/expires-at.
+  enabled: false
+  # Single replica; the reaper does not use leader election.
+  replicaCount: 1
+  dryRun: true
+  warningLead: 1h
+  image:
+    repository: ghcr.io/blakeridgway/alidade-ttl
+    tag: ""
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 128Mi

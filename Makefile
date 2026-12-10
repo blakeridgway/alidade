@@ -1,6 +1,7 @@
 BINARY      ?= alidade
 IMG         ?= ghcr.io/blakeridgway/alidade-operator:dev
 INGEST_IMG  ?= ghcr.io/blakeridgway/alidade-ingest:dev
+TTL_IMG     ?= ghcr.io/blakeridgway/alidade-ttl:dev
 
 .PHONY: all check build test vet fmt fmt-check lint rust-check rust-test helm-lint e2e audit labels install-crds build-images clean help
 
@@ -54,6 +55,7 @@ install-crds:
 build-images:
 	docker build -f Dockerfile.operator -t $(IMG) .
 	docker build -f Dockerfile.ingest -t $(INGEST_IMG) .
+	docker build -f Dockerfile.ttl -t $(TTL_IMG) .
 
 clean:
 	rm -rf bin ingest/target
@@ -75,6 +77,6 @@ help:
 	@echo "  audit         Run govulncheck and cargo audit"
 	@echo "  labels        Create repository labels"
 	@echo "  install-crds  Apply CRD manifests with kubectl"
-	@echo "  build-images  Build operator and ingest Docker images"
+	@echo "  build-images  Build operator, ingest, and TTL Docker images"
 	@echo "  clean         Remove build artifacts"
 	@echo "  help          Show this help message"

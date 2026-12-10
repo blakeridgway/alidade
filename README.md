@@ -32,7 +32,7 @@ directly on things Git does not own (annotated ephemeral namespaces).
 | Azure CSV/gzip ingest (`/costs`, `/metrics`, `/healthz`) | ✅ implemented |
 | CRDs, RBAC, Helm chart, hardening, security CI | ✅ implemented |
 | Forgejo pull-request publisher | 🚧 planned |
-| TTL reaper worker | 🚧 logic and RBAC only |
+| TTL reaper worker | ✅ implemented (opt-in, dry-run by default) |
 | Parquet, gRPC, multi-cluster, UI | 🚧 planned |
 
 ## Quickstart
