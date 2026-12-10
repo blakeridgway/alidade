@@ -6,6 +6,8 @@ ingestion belongs in Rust.
 
 ## Data flow
 
+See the [component diagram](#component-diagram) and [reconcile sequence diagram](#reconcile-and-cost-attribution-sequence) below for a visual overview.
+
 ```
 Azure Cost Export ──► Blob Storage ──► alidade-ingest (Rust) ──/costs──┐
                                           │ /metrics                   │
@@ -36,6 +38,50 @@ alidade (CLI) ──► reads CRs + ingest ──► reports, diffs, TTL managem
    allocates spend by request-hours. See [attribution.md](attribution.md).
 6. Namespaces annotated with `alidade.io/expires-at` are eligible for the
    planned, separate, least-privilege TTL worker.
+
+## Diagrams
+
+### Component diagram
+
+```mermaid
+flowchart LR
+    Azure["Azure Cost Export / Blob Storage"] --> Ingest["alidade-ingest (Rust)"]
+    Ingest -->|"/metrics"| Prom["Prometheus"]
+    Ingest -->|"/costs"| Op["alidade-operator (Go)"]
+    Ingest -->|"/costs"| CLI["alidade CLI (Go)"]
+    Prom -->|"PromQL P95 usage"| Op
+    K8s["Kubernetes API (Deployments, CostPolicy, RightsizingRecommendation)"] <-->|"list / reconcile"| Op
+    K8s -->|"read CRs & annotations"| CLI
+    Op -.->|"planned PR"| Git["Forgejo GitOps Repo"]
+    Git -.->|"sync"| Argo["Argo CD / Flux"]
+    Argo -.->|"apply manifests"| Cluster["Kubernetes Cluster"]
+    K8s -.->|"alidade.io/expires-at (planned)"| TTL["alidade-ttl reaper"]
+```
+
+### Reconcile and cost attribution sequence
+
+```mermaid
+sequenceDiagram
+    participant Op as alidade-operator (Go)
+    participant K8s as Kubernetes API
+    participant Prom as Prometheus
+    participant Ingest as alidade-ingest (Rust)
+    participant CLI as alidade CLI
+
+    Op->>K8s: Watch CostPolicy & list Deployments
+    Op->>Prom: Query P95 CPU/memory over lookbackWindow
+    Prom-->>Op: Usage series (empty treated as neutral)
+    opt ingestEndpoint configured
+        Op->>Ingest: GET /costs
+        Ingest-->>Op: Normalized cost records (decimal strings)
+    end
+    alt usage below threshold
+        Op->>K8s: Create or update RightsizingRecommendation
+    end
+    CLI->>K8s: Read RightsizingRecommendation & Namespace annotations
+    CLI->>Ingest: GET /costs
+    CLI-->>CLI: Compute request-hour attribution & savings report
+```
 
 ## Responsibilities
 
