@@ -40,7 +40,7 @@ spec:
 | `allocationStrategy` | `requests` or `usage` | `requests` | Reserved; `alidade cost` currently uses request-hours |
 | `ignoreNamespaces` | list of strings | `[]` | Adds to the built-in ignore list |
 | `dryRun` | boolean | `true` | Reserved for the planned PR publisher; recommendations are always advisory |
-| `ttlDefault` | duration string | — | Reserved for the planned TTL reaper |
+| `ttlDefault` | duration string | — | Reserved; the reaper uses `alidade.io/expires-at` |
 | `gitops` | object | — | Target for the planned PR publisher |
 
 The built-in ignore list is `kube-system`, `kube-public`, `kube-node-lease`, and
@@ -79,8 +79,11 @@ target. It is not used yet.
   writes today; recommendations are always advisory.
 - `allocationStrategy` is reserved. `alidade cost` currently allocates by
   request-hours.
-- `ttlDefault` is reserved for the planned TTL reaper. Until then, set
-  `alidade.io/expires-at` explicitly on a namespace.
+- `ttlDefault` is not used by the reaper yet. The reaper acts only on the
+  `alidade.io/expires-at` annotation; set it explicitly on ephemeral
+  namespaces.
+- The reaper's own dry-run and warning window are Helm values
+  (`ttlReaper.dryRun` and `ttlReaper.warningLead`), not part of this CRD.
 - The operator treats missing Prometheus data as neutral: it uses the current
   request rather than recommending a cut.
 

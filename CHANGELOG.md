@@ -19,6 +19,8 @@ All notable changes to Alidade are documented here. The format follows
   `RightsizingRecommendation`.
 - `.editorconfig` for consistent whitespace and line endings across Go, Rust,
   YAML, Markdown, and repository tooling.
+- Opt-in TTL reaper worker with dry-run, warning and reaped events, unit tests,
+  and Helm templates under a separate least-privilege ServiceAccount.
 - CI runs govulncheck and cargo audit on pull requests and `main`; triage
   guidance is in `docs/audits.md`.
 - Trivy and Gitleaks security workflow with SARIF upload.
