@@ -39,9 +39,9 @@ spec:
 | `memoryThresholdPercent` | integer 1–100 | `50` | Utilization below this is over-requested |
 | `allocationStrategy` | `requests` or `usage` | `requests` | Reserved; `alidade cost` currently uses request-hours |
 | `ignoreNamespaces` | list of strings | `[]` | Adds to the built-in ignore list |
-| `dryRun` | boolean | `true` | Reserved for the planned PR publisher; recommendations are always advisory |
+| `dryRun` | boolean | `true` | Suppresses outbound Forgejo writes; recommendations remain advisory |
 | `ttlDefault` | duration string | — | Reserved; the reaper uses `alidade.ridgwaysystems.org/expires-at` |
-| `gitops` | object | — | Target for the planned PR publisher |
+| `gitops` | object | — | Target for the Forgejo publisher |
 
 The built-in ignore list is `kube-system`, `kube-public`, `kube-node-lease`, and
 `alidade-system`. Entries in `ignoreNamespaces` are added to that list; they do
@@ -49,8 +49,10 @@ not replace it.
 
 ## GitOps target
 
-`gitops` describes the repository that the planned Forgejo publisher will
-target. It is not used yet.
+`gitops` configures the Forgejo publisher. The token Secret must live in the
+operator namespace (`alidade-system` by default, or the Helm release
+namespace). A placeholder manifest is in
+[`config/samples/forgejo-secret.yaml`](../config/samples/forgejo-secret.yaml).
 
 | Field | Notes |
 |---|---|
@@ -59,8 +61,8 @@ target. It is not used yet.
 | `repository` | `owner/name` of the GitOps repository |
 | `branch` | Base branch for pull requests |
 | `path` | Directory containing the manifests; also the fallback search root |
-| `tokenSecret` | Secret containing the API token |
-| `tokenSecretKey` | Key inside that Secret |
+| `tokenSecret` | Secret in the operator namespace containing the API token |
+| `tokenSecretKey` | Key inside that Secret; defaults to `token` |
 
 ## Behavior
 
@@ -75,8 +77,9 @@ target. It is not used yet.
   does not create recommendations.
 - If `ingestEndpoint` is empty, recommendations still work but
   `EstimatedMonthlySavings` is left empty.
-- `dryRun` is reserved for the planned PR publisher. There are no outbound
-  writes today; recommendations are always advisory.
+- `dryRun` defaults to true. While true, the publisher renders the proposed
+  manifest and emits a `DryRun` event but does not create branches, commits, or
+  pull requests. Set it to false only when you want outbound writes.
 - `allocationStrategy` is reserved. `alidade cost` currently allocates by
   request-hours.
 - `ttlDefault` is not used by the reaper yet. The reaper acts only on the
@@ -87,11 +90,14 @@ target. It is not used yet.
   expiry.
 - The reaper's own dry-run and warning window are Helm values
   (`ttlReaper.dryRun` and `ttlReaper.warningLead`), not part of this CRD.
-- The planned publisher locates a workload by its
+- The publisher locates a workload by its
   `alidade.ridgwaysystems.org/manifest-path` annotation first, then by
-  searching `gitops.path` for exactly one identity
-  match. Helm-managed workloads are advisory-only in v0.2. See
+  searching `gitops.path` for exactly one identity match. Helm-managed
+  workloads are advisory-only in v0.2. See
   [manifest-location.md](manifest-location.md).
+- Publishing runs only when `gitops.provider` is set. The operator reads the
+  token from `gitops.tokenSecret` in its own namespace and never mutates the
+  live workload.
 - The operator treats missing Prometheus data as neutral: it uses the current
   request rather than recommending a cut.
 

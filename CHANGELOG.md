@@ -23,6 +23,9 @@ All notable changes to Alidade are documented here. The format follows
   and Helm templates under a separate least-privilege ServiceAccount.
 - `alidade ttl extend` and `alidade ttl set` update the namespace expiry
   annotation and print the resulting timestamp.
+- Forgejo publisher that renders a patched Deployment from a
+  RightsizingRecommendation, creates a branch, commits the manifest, and opens
+  a pull request. The token is read from a Secret and dry-run is the default.
 - Design for manifest discovery in the Forgejo publisher, covering the
   `alidade.ridgwaysystems.org/manifest-path` annotation, repository search,
   multi-document YAML, Kustomize overlays, and Helm-managed workloads.

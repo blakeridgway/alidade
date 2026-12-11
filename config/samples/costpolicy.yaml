@@ -11,6 +11,7 @@ spec:
   allocationStrategy: requests
   ignoreNamespaces:
     - monitoring
+  # Render proposals without opening pull requests.
   dryRun: true
   ttlDefault: 72h
   gitops:
@@ -19,5 +20,6 @@ spec:
     repository: platform/deploy
     branch: main
     path: clusters/prod
+    # The Secret lives in the operator namespace (alidade-system by default).
     tokenSecret: alidade-forgejo
     tokenSecretKey: token

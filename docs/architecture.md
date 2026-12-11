@@ -30,9 +30,9 @@ alidade (CLI) ──► reads CRs + ingest ──► reports, diffs, TTL managem
 2. It queries Prometheus for P95 usage over `lookbackWindow`.
 3. If usage falls below the configured threshold, it creates a
    `RightsizingRecommendation` with the current and proposed requests.
-4. The planned Forgejo publisher resolves the manifest that owns a workload,
-   then turns a recommendation into a pull request against the GitOps
-   repository, keeping Argo CD / Flux authoritative. See
+4. The Forgejo publisher resolves the manifest that owns a workload, then
+   turns a recommendation into a pull request against the GitOps repository,
+   keeping Argo CD / Flux authoritative. See
    [manifest-location.md](manifest-location.md).
 5. `alidade-ingest` parses Azure Cost Management exports, normalizes them, and
    serves cost records. When `ingestEndpoint` is set, the operator derives a
@@ -55,7 +55,7 @@ flowchart LR
     Prom -->|"PromQL P95 usage"| Op
     K8s["Kubernetes API (Deployments, CostPolicy, RightsizingRecommendation)"] <-->|"list / reconcile"| Op
     K8s -->|"read CRs & annotations"| CLI
-    Op -.->|"planned PR"| Git["Forgejo GitOps Repo"]
+    Op -->|"PR"| Git["Forgejo GitOps Repo"]
     Git -.->|"sync"| Argo["Argo CD / Flux"]
     Argo -.->|"apply manifests"| Cluster["Kubernetes Cluster"]
     K8s -->|"alidade.ridgwaysystems.org/expires-at"| TTL["alidade-ttl reaper"]
@@ -107,7 +107,7 @@ deletion. The operator role does not have namespace delete rights. Override
 
 | Component | Owns | Does not own |
 |---|---|---|
-| `alidade-operator` | CRDs, reconcile, PromQL, recommendations | live workload mutation |
+| `alidade-operator` | CRDs, reconcile, PromQL, recommendations, Forgejo PRs | live workload mutation |
 | `alidade` CLI | reporting, TTL inspection and annotation updates | live workload mutation |
 | `alidade-ingest` | Azure export parsing, normalization, cost series | Kubernetes access |
 | `alidade-ttl` | namespace expiry | other deletes |
@@ -118,7 +118,9 @@ deletion. The operator role does not have namespace delete rights. Override
 api/v1alpha1/          CRD types and deepcopy
 cmd/operator/          Controller manager
 cmd/alidade/           CLI (cobra)
-internal/controller/   CostPolicy reconciler
+internal/controller/   CostPolicy, publisher, and TTL reconcilers
+internal/forgejo/      Forgejo API client
+internal/publisher/    Manifest resolution and PR rendering
 internal/promql/       Prometheus HTTP client
 internal/attribution/  Proportional cost allocation
 internal/report/       Request weights and savings math
@@ -153,10 +155,13 @@ testdata/              Azure export fixtures
 6. **Manifest location is explicit first.** The publisher prefers the
    workload's `alidade.ridgwaysystems.org/manifest-path` annotation, falls
    back to a repository search that must produce exactly one identity match,
-   and fails closed on
-   ambiguity. Multi-document files and Kustomize patches are edited in place;
-   Helm-managed workloads are advisory-only in v0.2. See
+   and fails closed on ambiguity. Multi-document files and Kustomize patches
+   are edited in place; Helm-managed workloads are advisory-only in v0.2. See
    [manifest-location.md](manifest-location.md).
+7. **Publishing is opt-in and dry-run by default.** The operator reads the
+   Forgejo token from a Secret in its own namespace. `spec.dryRun` defaults to
+   true; setting it to false is the only way to create branches, commits, or
+   pull requests.
 
 ## CRDs
 

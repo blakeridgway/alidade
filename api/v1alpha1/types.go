@@ -48,6 +48,7 @@ type CostPolicySpec struct {
 	// kube-public, kube-node-lease, alidade-system).
 	IgnoreNamespaces []string `json:"ignoreNamespaces,omitempty"`
 	// DryRun suppresses all outbound writes when true.
+	// +kubebuilder:default=true
 	DryRun bool `json:"dryRun,omitempty"`
 	// TTLDefault is applied to annotated namespaces without an explicit expiry.
 	TTLDefault *metav1.Duration `json:"ttlDefault,omitempty"`

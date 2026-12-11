@@ -54,6 +54,7 @@ spec:
                     type: string
                 dryRun:
                   type: boolean
+                  default: true
                 ttlDefault:
                   type: string
                 gitops:
