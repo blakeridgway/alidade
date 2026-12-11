@@ -15,6 +15,8 @@ All notable changes to Alidade are documented here. The format follows
 - Kind-based end-to-end smoke test that installs kube-prometheus-stack and
   Alidade, deploys an over-requested workload, and asserts a rightsizing
   recommendation.
+- Gzipped Azure export fixture test covering normalized rows and AKS filtering
+  in the Rust ingest.
 - Quickstart guide for kind and kube-prometheus-stack that ends in a
   `RightsizingRecommendation`.
 - `.editorconfig` for consistent whitespace and line endings across Go, Rust,
