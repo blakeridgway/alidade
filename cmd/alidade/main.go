@@ -10,7 +10,6 @@ import (
 
 	"github.com/spf13/cobra"
 	appsv1 "k8s.io/api/apps/v1"
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -21,7 +20,6 @@ import (
 	"github.com/blakeridgway/alidade/internal/attribution"
 	"github.com/blakeridgway/alidade/internal/costclient"
 	"github.com/blakeridgway/alidade/internal/report"
-	"github.com/blakeridgway/alidade/internal/ttl"
 )
 
 var version = "dev"
@@ -170,41 +168,5 @@ func newCostCmd() *cobra.Command {
 	cmd.Flags().StringVar(&ingestURL, "ingest", "", "ingest base URL (defaults to CostPolicy.spec.ingestEndpoint)")
 	cmd.Flags().StringVar(&policyName, "policy", "default", "CostPolicy to read the ingest endpoint from")
 	cmd.Flags().DurationVar(&window, "window", 0, "request window (defaults to the CostPolicy lookback or 7d)")
-	return cmd
-}
-
-func newTTLCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "ttl",
-		Short: "Inspect namespace TTLs",
-	}
-
-	cmd.AddCommand(&cobra.Command{
-		Use:   "list",
-		Short: "List namespaces with an expiry",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := newClient()
-			if err != nil {
-				return err
-			}
-
-			var list corev1.NamespaceList
-			if err := c.List(context.Background(), &list); err != nil {
-				return err
-			}
-
-			w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-			fmt.Fprintln(w, "NAMESPACE\tEXPIRES-AT\tOWNER")
-			for _, ns := range list.Items {
-				expires := ns.Annotations[ttl.ExpiresAtAnnotation]
-				if expires == "" {
-					continue
-				}
-				fmt.Fprintf(w, "%s\t%s\t%s\n", ns.Name, expires, ns.Annotations[ttl.OwnerAnnotation])
-			}
-			return w.Flush()
-		},
-	})
-
 	return cmd
 }

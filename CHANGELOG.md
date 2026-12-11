@@ -21,6 +21,8 @@ All notable changes to Alidade are documented here. The format follows
   YAML, Markdown, and repository tooling.
 - Opt-in TTL reaper worker with dry-run, warning and reaped events, unit tests,
   and Helm templates under a separate least-privilege ServiceAccount.
+- `alidade ttl extend` and `alidade ttl set` update the namespace expiry
+  annotation and print the resulting timestamp.
 - Design for manifest discovery in the Forgejo publisher, covering the
   `alidade.ridgwaysystems.org/manifest-path` annotation, repository search,
   multi-document YAML, Kustomize overlays, and Helm-managed workloads.

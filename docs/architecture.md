@@ -108,7 +108,7 @@ deletion. The operator role does not have namespace delete rights. Override
 | Component | Owns | Does not own |
 |---|---|---|
 | `alidade-operator` | CRDs, reconcile, PromQL, recommendations | live workload mutation |
-| `alidade` CLI | read-only reporting, TTL inspection | cluster writes |
+| `alidade` CLI | reporting, TTL inspection and annotation updates | live workload mutation |
 | `alidade-ingest` | Azure export parsing, normalization, cost series | Kubernetes access |
 | `alidade-ttl` | namespace expiry | other deletes |
 
