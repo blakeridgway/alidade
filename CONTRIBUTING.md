@@ -30,7 +30,7 @@ reporting.
 
 To run the local checks (`make all`), you need:
 
-- Go 1.26.11+ (the version declared in `go.mod`)
+- Go 1.26.12+ (the version declared in `go.mod`)
 - Rust stable with the `rustfmt` and `clippy` components
 - Helm 3.x (CI pins 3.22.1)
 - a C toolchain for `go test -race`

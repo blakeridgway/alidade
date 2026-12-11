@@ -37,8 +37,9 @@ All notable changes to Alidade are documented here. The format follows
 - CRD groups, annotations, and labels now use `alidade.ridgwaysystems.org`.
 - Commit signing is encouraged for contributors and required for releases; DCO
   sign-off is required for pull-request commits.
-- Go module now requires Go 1.26.11; Go dependencies updated to address CVE
-  findings, including standard-library advisories reported by govulncheck.
+- Go module now requires Go 1.26.12 and `golang.org/x/net` v0.64.0, addressing
+  GO-2026-7037, GO-2026-7039, GO-2026-7049, GO-2026-7051, and GO-2026-7052
+  reported by govulncheck. Container builds pin `golang:1.27.5`.
 - Containers run as non-root with read-only root filesystems, dropped
   capabilities, and a `RuntimeDefault` seccomp profile.
 
