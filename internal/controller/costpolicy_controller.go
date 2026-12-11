@@ -137,6 +137,7 @@ func (r *CostPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 				rec.Labels = map[string]string{}
 			}
 			rec.Labels["alidade.ridgwaysystems.org/workload"] = d.Name
+			rec.Labels[PolicyLabel] = policy.Name
 
 			rec.Spec = alidadev1alpha1.RightsizingRecommendationSpec{
 				Target: alidadev1alpha1.WorkloadRef{

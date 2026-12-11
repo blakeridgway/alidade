@@ -57,6 +57,19 @@ func main() {
 		os.Exit(1)
 	}
 
+	secretNamespace := os.Getenv("POD_NAMESPACE")
+	if secretNamespace == "" {
+		secretNamespace = "alidade-system"
+	}
+	if err := (&controller.PublisherReconciler{
+		Client:          mgr.GetClient(),
+		Recorder:        mgr.GetEventRecorderFor("alidade-publisher"),
+		SecretNamespace: secretNamespace,
+	}).SetupWithManager(mgr); err != nil {
+		ctrl.Log.Error(err, "unable to create controller", "controller", "Publisher")
+		os.Exit(1)
+	}
+
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
 		ctrl.Log.Error(err, "unable to set up health check")
 		os.Exit(1)

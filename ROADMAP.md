@@ -18,6 +18,7 @@ feedback and security work. The current implementation status lives in the
 - `CostPolicy` and `RightsizingRecommendation` CRDs.
 - PromQL P95 usage vs. requests; recommendation creation.
 - `alidade report`, `alidade cost`, and `alidade ttl list|set|extend`.
+- Forgejo publisher: patch a recommendation's owning manifest and open a PR.
 - Decimal cost attribution and monthly savings.
 - Rust CSV/gzip Azure ingest with `/costs`, `/metrics`, `/healthz`.
 - Helm chart, RBAC, container hardening, Trivy + Gitleaks.
@@ -25,8 +26,8 @@ feedback and security work. The current implementation status lives in the
 ## v0.2 — close the loop
 
 - TTL reaper worker with events, dry-run, and a separate service account.
-- Forgejo PR publisher: render manifest patches, open idempotent PRs, close
-  stale ones.
+- Forgejo publisher: idempotent PRs, stale-PR cleanup, and values-based
+  changes for Helm-managed workloads.
 - envtest coverage for the reconciler.
 - CRDs shipped in the Helm chart; `ServiceMonitor`.
 - Release workflow for binaries, images, and the chart.

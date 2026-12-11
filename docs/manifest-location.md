@@ -1,7 +1,7 @@
 # Manifest location
 
 This document defines how the Forgejo PR publisher finds the file that owns a
-workload. It is a design for the v0.2 publisher; no publisher code exists yet.
+workload. The implementation lives in `internal/publisher`.
 
 ## Problem
 
