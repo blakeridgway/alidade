@@ -21,6 +21,9 @@ All notable changes to Alidade are documented here. The format follows
   YAML, Markdown, and repository tooling.
 - Opt-in TTL reaper worker with dry-run, warning and reaped events, unit tests,
   and Helm templates under a separate least-privilege ServiceAccount.
+- Design for manifest discovery in the Forgejo publisher, covering the
+  `alidade.ridgwaysystems.org/manifest-path` annotation, repository search,
+  multi-document YAML, Kustomize overlays, and Helm-managed workloads.
 - CI runs govulncheck and cargo audit on pull requests and `main`; triage
   guidance is in `docs/audits.md`.
 - Trivy and Gitleaks security workflow with SARIF upload.
@@ -31,10 +34,12 @@ All notable changes to Alidade are documented here. The format follows
 
 ### Changed
 
+- CRD groups, annotations, and labels now use `alidade.ridgwaysystems.org`.
 - Commit signing is encouraged for contributors and required for releases; DCO
   sign-off is required for pull-request commits.
-- Go module now requires Go 1.26.11; Go dependencies updated to address CVE
-  findings, including standard-library advisories reported by govulncheck.
+- Go module now requires Go 1.26.12 and `golang.org/x/net` v0.64.0, addressing
+  GO-2026-7037, GO-2026-7039, GO-2026-7049, GO-2026-7051, and GO-2026-7052
+  reported by govulncheck. Container builds pin `golang:1.27.5`.
 - Containers run as non-root with read-only root filesystems, dropped
   capabilities, and a `RuntimeDefault` seccomp profile.
 

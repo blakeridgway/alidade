@@ -30,13 +30,16 @@ alidade (CLI) ──► reads CRs + ingest ──► reports, diffs, TTL managem
 2. It queries Prometheus for P95 usage over `lookbackWindow`.
 3. If usage falls below the configured threshold, it creates a
    `RightsizingRecommendation` with the current and proposed requests.
-4. The planned Forgejo publisher turns a recommendation into a pull request
-   against the GitOps repository, keeping Argo CD / Flux authoritative.
+4. The planned Forgejo publisher resolves the manifest that owns a workload,
+   then turns a recommendation into a pull request against the GitOps
+   repository, keeping Argo CD / Flux authoritative. See
+   [manifest-location.md](manifest-location.md).
 5. `alidade-ingest` parses Azure Cost Management exports, normalizes them, and
    serves cost records. When `ingestEndpoint` is set, the operator derives a
    cost-per-core-month and fills `EstimatedMonthlySavings`; `alidade cost`
    allocates spend by request-hours. See [attribution.md](attribution.md).
-6. Namespaces annotated with `alidade.io/expires-at` are reaped by the opt-in,
+6. Namespaces annotated with
+   `alidade.ridgwaysystems.org/expires-at` are reaped by the opt-in,
    least-privilege TTL worker.
 
 ## Diagrams
@@ -55,7 +58,7 @@ flowchart LR
     Op -.->|"planned PR"| Git["Forgejo GitOps Repo"]
     Git -.->|"sync"| Argo["Argo CD / Flux"]
     Argo -.->|"apply manifests"| Cluster["Kubernetes Cluster"]
-    K8s -->|"alidade.io/expires-at"| TTL["alidade-ttl reaper"]
+    K8s -->|"alidade.ridgwaysystems.org/expires-at"| TTL["alidade-ttl reaper"]
 ```
 
 ### Reconcile and cost attribution sequence
@@ -86,7 +89,8 @@ sequenceDiagram
 ## TTL reaper
 
 The reaper is an opt-in, separate deployment with its own `ServiceAccount`. It
-only considers namespaces annotated with `alidade.io/expires-at` (RFC3339):
+only considers namespaces annotated with
+`alidade.ridgwaysystems.org/expires-at` (RFC3339):
 
 - it emits a `ReapWarning` event when a namespace enters the warning window
   (default one hour before expiry);
@@ -136,8 +140,9 @@ testdata/              Azure export fixtures
    workloads. Recommendations become pull requests against the repository that
    owns the manifests, so Argo CD / Flux stays authoritative.
 2. **Advisory by default.** `spec.dryRun` defaults to true. Only namespaces
-   carrying `alidade.io/expires-at` are eligible for the reaper, which runs
-   under a separate ServiceAccount with namespace `delete` rights.
+   carrying `alidade.ridgwaysystems.org/expires-at` are eligible for the
+   reaper, which runs under a separate ServiceAccount with namespace `delete`
+   rights.
 3. **Proportional allocation.** Azure exports cost per Azure resource, not per
    namespace. Alidade allocates cluster cost by request-hours and reports the
    remainder as `cluster-overhead`. See [attribution.md](attribution.md).
@@ -145,6 +150,13 @@ testdata/              Azure export fixtures
    treats usage as equal to the current request rather than recommending a
    cut.
 5. **Single cluster in v0.** Multi-cluster fan-out is a v0.2 concern.
+6. **Manifest location is explicit first.** The publisher prefers the
+   workload's `alidade.ridgwaysystems.org/manifest-path` annotation, falls
+   back to a repository search that must produce exactly one identity match,
+   and fails closed on
+   ambiguity. Multi-document files and Kustomize patches are edited in place;
+   Helm-managed workloads are advisory-only in v0.2. See
+   [manifest-location.md](manifest-location.md).
 
 ## CRDs
 
@@ -153,8 +165,11 @@ testdata/              Azure export fixtures
 - `RightsizingRecommendation` (namespaced): target workload, current and
   recommended requests, confidence, estimated savings, status.
 
-TTL is an annotation (`alidade.io/expires-at`) rather than a CRD, to keep the
-surface area small.
+TTL is an annotation (`alidade.ridgwaysystems.org/expires-at`) rather than a
+CRD, to keep the surface area small.
+
+The CRD group, annotations, and labels all use `alidade.ridgwaysystems.org`, so
+the project exposes one identifier instead of a separate prefix per surface.
 
 ## Contract
 

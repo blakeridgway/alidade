@@ -28,9 +28,9 @@ type CostPolicyReconciler struct {
 	Scheme *runtime.Scheme
 }
 
-// +kubebuilder:rbac:groups=alidade.example.com,resources=costpolicies,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=alidade.example.com,resources=costpolicies/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=alidade.example.com,resources=rightsizingrecommendations,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=alidade.ridgwaysystems.org,resources=costpolicies,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=alidade.ridgwaysystems.org,resources=costpolicies/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=alidade.ridgwaysystems.org,resources=rightsizingrecommendations,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=namespaces;pods,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
@@ -136,7 +136,7 @@ func (r *CostPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 			if rec.Labels == nil {
 				rec.Labels = map[string]string{}
 			}
-			rec.Labels["alidade.io/workload"] = d.Name
+			rec.Labels["alidade.ridgwaysystems.org/workload"] = d.Name
 
 			rec.Spec = alidadev1alpha1.RightsizingRecommendationSpec{
 				Target: alidadev1alpha1.WorkloadRef{

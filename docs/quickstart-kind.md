@@ -231,7 +231,7 @@ operator talks to the in-cluster service, not this port-forward.
 
 ```sh
 kubectl apply -f - <<'EOF'
-apiVersion: alidade.example.com/v1alpha1
+apiVersion: alidade.ridgwaysystems.org/v1alpha1
 kind: CostPolicy
 metadata:
   name: quickstart

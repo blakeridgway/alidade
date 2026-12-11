@@ -31,7 +31,7 @@ ingest:
       memory: 256Mi
 
 ttlReaper:
-  # Opt-in: deletes namespaces annotated with alidade.io/expires-at.
+  # Opt-in: deletes namespaces annotated with alidade.ridgwaysystems.org/expires-at.
   enabled: false
   # Single replica; the reaper does not use leader election.
   replicaCount: 1
