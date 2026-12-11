@@ -2,6 +2,7 @@
 package ttl
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -13,6 +14,45 @@ const ExpiresAtAnnotation = "alidade.ridgwaysystems.org/expires-at"
 
 // OwnerAnnotation records who owns an ephemeral namespace.
 const OwnerAnnotation = "alidade.ridgwaysystems.org/owner"
+
+// ErrNoExpiry indicates that an object has no expiry annotation.
+var ErrNoExpiry = errors.New("namespace has no expiry annotation")
+
+// Expiry returns the object's parsed expiry annotation. It returns ErrNoExpiry
+// when the annotation is absent.
+func Expiry(obj metav1.Object) (time.Time, error) {
+	raw := obj.GetAnnotations()[ExpiresAtAnnotation]
+	if raw == "" {
+		return time.Time{}, ErrNoExpiry
+	}
+	expiry, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("parse %s: %w", ExpiresAtAnnotation, err)
+	}
+	return expiry.UTC(), nil
+}
+
+// ParseDuration parses a positive duration such as "24h" or "90m".
+func ParseDuration(raw string) (time.Duration, error) {
+	duration, err := time.ParseDuration(raw)
+	if err != nil {
+		return 0, fmt.Errorf("parse duration %q: %w", raw, err)
+	}
+	if duration <= 0 {
+		return 0, fmt.Errorf("duration must be positive, got %q", raw)
+	}
+	return duration, nil
+}
+
+// ParseExpiry parses an absolute expiry as RFC3339 or YYYY-MM-DD (midnight UTC).
+func ParseExpiry(raw string) (time.Time, error) {
+	for _, layout := range []string{time.RFC3339, time.DateOnly} {
+		if expiry, err := time.Parse(layout, raw); err == nil {
+			return expiry.UTC(), nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("parse expiry %q: expected RFC3339 or YYYY-MM-DD", raw)
+}
 
 // Decision is the action the reaper should take for a namespace.
 type Decision int

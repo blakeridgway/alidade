@@ -17,7 +17,7 @@ feedback and security work. The current implementation status lives in the
 
 - `CostPolicy` and `RightsizingRecommendation` CRDs.
 - PromQL P95 usage vs. requests; recommendation creation.
-- `alidade report`, `alidade cost`, `alidade ttl list`.
+- `alidade report`, `alidade cost`, and `alidade ttl list|set|extend`.
 - Decimal cost attribution and monthly savings.
 - Rust CSV/gzip Azure ingest with `/costs`, `/metrics`, `/healthz`.
 - Helm chart, RBAC, container hardening, Trivy + Gitleaks.

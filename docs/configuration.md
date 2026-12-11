@@ -81,7 +81,10 @@ target. It is not used yet.
   request-hours.
 - `ttlDefault` is not used by the reaper yet. The reaper acts only on the
   `alidade.ridgwaysystems.org/expires-at` annotation; set it explicitly on
-  ephemeral namespaces.
+  ephemeral namespaces. Use `alidade ttl set <namespace> <RFC3339|YYYY-MM-DD>`
+  to create or replace it (`YYYY-MM-DD` means midnight UTC), and
+  `alidade ttl extend <namespace> <duration>` to add time to an existing
+  expiry.
 - The reaper's own dry-run and warning window are Helm values
   (`ttlReaper.dryRun` and `ttlReaper.warningLead`), not part of this CRD.
 - The planned publisher locates a workload by its

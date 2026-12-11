@@ -10,9 +10,9 @@ live objects, Alidade proposes changes through pull requests against the
 repository that owns the manifests.
 
 > **Status: early development.** The reconcile loop, recommendation CRDs, CLI
-> reporting, cost attribution, Rust CSV/gzip ingest, Helm chart, and security
-> CI are in place. Forgejo PR generation, the TTL reaper worker, Parquet/gRPC
-> ingest, and multi-cluster support are not. See [Status](#status) and the
+> reporting, cost attribution, Rust CSV/gzip ingest, TTL reaper, Helm chart, and
+> security CI are in place. Forgejo PR generation, Parquet/gRPC ingest, and
+> multi-cluster support are not. See [Status](#status) and the
 > [Roadmap](ROADMAP.md).
 
 ## Why
@@ -27,7 +27,7 @@ directly on things Git does not own (annotated ephemeral namespaces).
 |---|---|
 | `CostPolicy` / `RightsizingRecommendation` CRDs | ✅ implemented |
 | PromQL P95 usage vs. requests; recommendations | ✅ implemented |
-| `alidade report`, `alidade cost`, `alidade ttl list` | ✅ implemented |
+| `alidade report`, `alidade cost`, `alidade ttl list/set/extend` | ✅ implemented |
 | Decimal cost attribution and monthly savings | ✅ implemented |
 | Azure CSV/gzip ingest (`/costs`, `/metrics`, `/healthz`) | ✅ implemented |
 | CRDs, RBAC, Helm chart, hardening, security CI | ✅ implemented |
