@@ -22,13 +22,13 @@ feedback and security work. The current implementation status lives in the
   reuse equivalent open PRs, and close stale ones.
 - Decimal cost attribution and monthly savings.
 - Rust CSV/gzip Azure ingest with `/costs`, `/metrics`, `/healthz`.
-- Helm chart, RBAC, container hardening, Trivy + Gitleaks.
+- Helm chart, RBAC, CRDs in the chart, container hardening, Trivy + Gitleaks.
 
 ## v0.2 — close the loop
 
 - Forgejo publisher: values-based changes for Helm-managed workloads.
 - envtest coverage for the reconciler.
-- CRDs shipped in the Helm chart; `ServiceMonitor`.
+- `ServiceMonitor` for Prometheus Operator.
 - Release workflow for binaries, images, and the chart.
 
 ## v0.3 — real billing data

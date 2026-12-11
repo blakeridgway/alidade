@@ -1,0 +1,89 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: rightsizingrecommendations.alidade.ridgwaysystems.org
+spec:
+  group: alidade.ridgwaysystems.org
+  scope: Namespaced
+  names:
+    plural: rightsizingrecommendations
+    singular: rightsizingrecommendation
+    kind: RightsizingRecommendation
+    shortNames:
+      - rr
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: Workload
+          type: string
+          jsonPath: .spec.target.name
+        - name: Current CPU
+          type: integer
+          jsonPath: .spec.current.cpuMilli
+        - name: Recommended CPU
+          type: integer
+          jsonPath: .spec.recommended.cpuMilli
+        - name: Phase
+          type: string
+          jsonPath: .status.phase
+      schema:
+        openAPIV3Schema:
+          type: object
+          required:
+            - spec
+          properties:
+            spec:
+              type: object
+              required:
+                - target
+                - current
+                - recommended
+              properties:
+                target:
+                  type: object
+                  required:
+                    - kind
+                    - namespace
+                    - name
+                  properties:
+                    kind:
+                      type: string
+                    namespace:
+                      type: string
+                    name:
+                      type: string
+                current:
+                  type: object
+                  properties:
+                    cpuMilli:
+                      type: integer
+                      format: int64
+                    memoryBytes:
+                      type: integer
+                      format: int64
+                recommended:
+                  type: object
+                  properties:
+                    cpuMilli:
+                      type: integer
+                      format: int64
+                    memoryBytes:
+                      type: integer
+                      format: int64
+                confidence:
+                  type: string
+                window:
+                  type: string
+                estimatedMonthlySavings:
+                  type: string
+            status:
+              type: object
+              properties:
+                phase:
+                  type: string
+                prURL:
+                  type: string

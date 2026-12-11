@@ -132,12 +132,18 @@ jobs:
         uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: v3.22.1
+      - name: Check CRD sync
+        run: ./scripts/check-crds.sh
       - name: Lint
         run: helm lint charts/alidade
-      - name: Render
-        run: helm template alidade charts/alidade > /dev/null
+      - name: Render with CRDs
+        run: helm template alidade charts/alidade --include-crds > /tmp/alidade.yaml
+      - name: Verify CRDs render
+        run: |
+          grep -q 'name: costpolicies.alidade.ridgwaysystems.org' /tmp/alidade.yaml
+          grep -q 'name: rightsizingrecommendations.alidade.ridgwaysystems.org' /tmp/alidade.yaml
       - name: Render TTL reaper
-        run: helm template alidade charts/alidade --set ttlReaper.enabled=true > /dev/null
+        run: helm template alidade charts/alidade --include-crds --set ttlReaper.enabled=true > /dev/null
 
   dco:
     name: dco

@@ -19,6 +19,9 @@ documented, not to pretend the API is stable.
 - A new version (`v1beta1`, `v1`) requires a conversion webhook and a documented
   migration path before the old version is removed.
 - Never reuse a field name or number with different semantics.
+- The Helm chart installs its CRDs from `charts/alidade/crds` on first install.
+  Helm does not upgrade files in `crds/`; run `make install-crds` before
+  upgrading across a CRD schema change. See [helm.md](helm.md).
 
 ## CLI
 

@@ -26,6 +26,9 @@ All notable changes to Alidade are documented here. The format follows
 - Forgejo publisher that renders a patched Deployment from a
   RightsizingRecommendation, creates a branch, commits the manifest, and opens
   a pull request. The token is read from a Secret and dry-run is the default.
+- The Helm chart now ships both CRDs under `charts/alidade/crds`, so
+  `helm install` creates them. Helm does not upgrade `crds/`; `docs/helm.md`
+  documents the `make install-crds` upgrade path and the sync check.
 - Idempotent Forgejo publishing: content hashes in branch names and PR bodies,
   equivalent open PR reuse, stale-PR closure, satisfied-recommendation and
   missing-target cleanup, and finalizer-based cleanup when a recommendation is

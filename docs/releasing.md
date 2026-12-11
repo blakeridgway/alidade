@@ -21,19 +21,25 @@ version. Draft themes:
    make all
    ```
 
-4. Commit the changelog with a DCO sign-off:
+4. Confirm the chart CRDs match the canonical manifests:
+
+   ```sh
+   make check-crds
+   ```
+
+5. Commit the changelog with a DCO sign-off:
 
    ```sh
    git commit -s -m "chore(release): v0.2.0"
    ```
 
-5. Create a signed annotated tag:
+6. Create a signed annotated tag:
 
    ```sh
    git tag -s v0.2.0 -m "v0.2.0"
    ```
 
-6. Push the commit and tag:
+7. Push the commit and tag:
 
    ```sh
    git push origin main --follow-tags

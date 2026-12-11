@@ -177,6 +177,10 @@ CRD, to keep the surface area small.
 The CRD group, annotations, and labels all use `alidade.ridgwaysystems.org`, so
 the project exposes one identifier instead of a separate prefix per surface.
 
+`config/crd/bases` is the canonical CRD source. The Helm chart ships a copy in
+`charts/alidade/crds` so first installs create the CRDs automatically; Helm does
+not upgrade `crds/`. See [helm.md](helm.md).
+
 ## Contract
 
 `contracts/cost/v1/cost.proto` is the source of truth between the Rust ingest
