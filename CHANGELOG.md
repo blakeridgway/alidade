@@ -26,6 +26,10 @@ All notable changes to Alidade are documented here. The format follows
 - Forgejo publisher that renders a patched Deployment from a
   RightsizingRecommendation, creates a branch, commits the manifest, and opens
   a pull request. The token is read from a Secret and dry-run is the default.
+- Idempotent Forgejo publishing: content hashes in branch names and PR bodies,
+  equivalent open PR reuse, stale-PR closure, satisfied-recommendation and
+  missing-target cleanup, and finalizer-based cleanup when a recommendation is
+  deleted.
 - Design for manifest discovery in the Forgejo publisher, covering the
   `alidade.ridgwaysystems.org/manifest-path` annotation, repository search,
   multi-document YAML, Kustomize overlays, and Helm-managed workloads.

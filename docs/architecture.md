@@ -161,7 +161,8 @@ testdata/              Azure export fixtures
 7. **Publishing is opt-in and dry-run by default.** The operator reads the
    Forgejo token from a Secret in its own namespace. `spec.dryRun` defaults to
    true; setting it to false is the only way to create branches, commits, or
-   pull requests.
+   pull requests. Each rendered change carries a content hash in its branch
+   name and PR body, so equivalent open PRs are reused and stale ones close.
 
 ## CRDs
 

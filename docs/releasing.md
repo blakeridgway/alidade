@@ -7,8 +7,8 @@ Releases are manual signed SemVer tags while the project is pre-1.0.
 `v0.x.y` until the API stabilizes. Until `1.0`, breaking changes bump the minor
 version. Draft themes:
 
-- `v0.1` — cost wiring, recommendations, TTL, and the Forgejo publisher
-- `v0.2` — Forgejo idempotency and stale-PR cleanup
+- `v0.1` — cost wiring, recommendations, TTL, and idempotent Forgejo publishing
+- `v0.2` — Helm values publishing and release automation
 - `v0.3` — Azure Blob + Parquet ingest
 
 ## Release checklist

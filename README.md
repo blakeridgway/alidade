@@ -31,7 +31,7 @@ directly on things Git does not own (annotated ephemeral namespaces).
 | Decimal cost attribution and monthly savings | ✅ implemented |
 | Azure CSV/gzip ingest (`/costs`, `/metrics`, `/healthz`) | ✅ implemented |
 | CRDs, RBAC, Helm chart, hardening, security CI | ✅ implemented |
-| Forgejo pull-request publisher | ✅ implemented (opt-in, dry-run default) |
+| Forgejo pull-request publisher | ✅ implemented (idempotent, dry-run default) |
 | TTL reaper worker | ✅ implemented (opt-in, dry-run by default) |
 | Parquet, gRPC, multi-cluster, UI | 🚧 planned |
 

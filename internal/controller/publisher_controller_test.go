@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -26,6 +25,8 @@ type fakePublisherClient struct {
 	branch string
 	put    bool
 	pull   forgejo.PullRequest
+	open   []forgejo.PullRequest
+	closed []int
 }
 
 func (f *fakePublisherClient) Archive(context.Context, string) ([]byte, error) {
@@ -48,6 +49,15 @@ func (f *fakePublisherClient) PutFile(context.Context, string, string, string, [
 
 func (f *fakePublisherClient) CreatePullRequest(context.Context, string, string, string, string) (forgejo.PullRequest, error) {
 	return f.pull, nil
+}
+
+func (f *fakePublisherClient) ListOpenPullRequests(context.Context) ([]forgejo.PullRequest, error) {
+	return f.open, nil
+}
+
+func (f *fakePublisherClient) ClosePullRequest(_ context.Context, number int) error {
+	f.closed = append(f.closed, number)
+	return nil
 }
 
 func publisherTestObjects(dryRun bool, managedByHelm bool) (*alidadev1alpha1.CostPolicy, *alidadev1alpha1.RightsizingRecommendation, *appsv1.Deployment) {
@@ -154,9 +164,6 @@ spec:
 	r := &PublisherReconciler{
 		Client:          k8s,
 		SecretNamespace: "alidade-system",
-		Now: func() time.Time {
-			return time.Date(2026, 12, 11, 6, 0, 0, 0, time.UTC)
-		},
 		ClientFactory: func(string, string, string) (publisher.Client, error) {
 			return fakeForgejo, nil
 		},
@@ -233,6 +240,97 @@ func TestPublisherSkipsHelmManaged(t *testing.T) {
 	}
 	if got.Status.Phase != "HelmManaged" {
 		t.Fatalf("phase = %q, want HelmManaged", got.Status.Phase)
+	}
+}
+
+func TestPublisherClosesSatisfiedRecommendation(t *testing.T) {
+	policy, rec, deployment := publisherTestObjects(false, false)
+	deployment.Spec.Template.Spec.Containers[0].Resources.Requests[corev1.ResourceCPU] = resource.MustParse("100m")
+	deployment.Spec.Template.Spec.Containers[0].Resources.Requests[corev1.ResourceMemory] = resource.MustParse("128Mi")
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "forgejo", Namespace: "alidade-system"},
+		Data:       map[string][]byte{"token": []byte("secret")},
+	}
+	r, fakeForgejo, k8s := newPublisherTestReconciler(t, policy, rec, deployment, secret)
+	fakeForgejo.open = []forgejo.PullRequest{{
+		Number: 5,
+		Body:   "<!-- alidade:recommendation=Deployment/prod/api;hash=abc -->",
+	}}
+
+	if _, err := r.Reconcile(context.Background(), requestFor(rec)); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	if len(fakeForgejo.closed) != 1 || fakeForgejo.closed[0] != 5 {
+		t.Fatalf("closed = %v, want [5]", fakeForgejo.closed)
+	}
+	if fakeForgejo.branch != "" || fakeForgejo.put {
+		t.Fatal("satisfied recommendation should not publish")
+	}
+	var got alidadev1alpha1.RightsizingRecommendation
+	if err := k8s.Get(context.Background(), ctrlclient.ObjectKeyFromObject(rec), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Status.Phase != "Satisfied" {
+		t.Fatalf("phase = %q, want Satisfied", got.Status.Phase)
+	}
+}
+
+func TestPublisherClosesPRWhenTargetMissing(t *testing.T) {
+	policy, rec, _ := publisherTestObjects(false, false)
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "forgejo", Namespace: "alidade-system"},
+		Data:       map[string][]byte{"token": []byte("secret")},
+	}
+	r, fakeForgejo, k8s := newPublisherTestReconciler(t, policy, rec, secret)
+	fakeForgejo.open = []forgejo.PullRequest{{
+		Number: 7,
+		Body:   "<!-- alidade:recommendation=Deployment/prod/api;hash=abc -->",
+	}}
+
+	if _, err := r.Reconcile(context.Background(), requestFor(rec)); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	if len(fakeForgejo.closed) != 1 || fakeForgejo.closed[0] != 7 {
+		t.Fatalf("closed = %v, want [7]", fakeForgejo.closed)
+	}
+	var got alidadev1alpha1.RightsizingRecommendation
+	if err := k8s.Get(context.Background(), ctrlclient.ObjectKeyFromObject(rec), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Status.Phase != "TargetMissing" {
+		t.Fatalf("phase = %q, want TargetMissing", got.Status.Phase)
+	}
+}
+
+func TestPublisherFinalizerClosesPR(t *testing.T) {
+	policy, rec, deployment := publisherTestObjects(false, false)
+	now := metav1.Now()
+	rec.DeletionTimestamp = &now
+	rec.Finalizers = []string{PublisherFinalizer}
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "forgejo", Namespace: "alidade-system"},
+		Data:       map[string][]byte{"token": []byte("secret")},
+	}
+	r, fakeForgejo, k8s := newPublisherTestReconciler(t, policy, rec, deployment, secret)
+	fakeForgejo.open = []forgejo.PullRequest{{
+		Number: 6,
+		Body:   "<!-- alidade:recommendation=Deployment/prod/api;hash=abc -->",
+	}}
+
+	if _, err := r.cleanup(context.Background(), rec); err != nil {
+		t.Fatalf("cleanup: %v", err)
+	}
+	if len(fakeForgejo.closed) != 1 || fakeForgejo.closed[0] != 6 {
+		t.Fatalf("closed = %v, want [6]", fakeForgejo.closed)
+	}
+
+	var got alidadev1alpha1.RightsizingRecommendation
+	if err := k8s.Get(context.Background(), ctrlclient.ObjectKeyFromObject(rec), &got); err == nil {
+		for _, finalizer := range got.Finalizers {
+			if finalizer == PublisherFinalizer {
+				t.Fatal("publisher finalizer was not removed")
+			}
+		}
 	}
 }
 

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -13,6 +12,7 @@ import (
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	alidadev1alpha1 "github.com/blakeridgway/alidade/api/v1alpha1"
@@ -20,15 +20,18 @@ import (
 	"github.com/blakeridgway/alidade/internal/publisher"
 )
 
-// PolicyLabel links a recommendation to the CostPolicy that produced it.
-const PolicyLabel = "alidade.ridgwaysystems.org/policy"
+const (
+	// PolicyLabel links a recommendation to the CostPolicy that produced it.
+	PolicyLabel = "alidade.ridgwaysystems.org/policy"
+	// PublisherFinalizer lets the operator close open PRs on deletion.
+	PublisherFinalizer = "alidade.ridgwaysystems.org/publisher"
+)
 
 // PublisherReconciler turns recommendations into Forgejo pull requests.
 type PublisherReconciler struct {
 	client.Client
 	Recorder        record.EventRecorder
 	SecretNamespace string
-	Now             func() time.Time
 	ClientFactory   func(url, repository, token string) (publisher.Client, error)
 }
 
@@ -46,8 +49,8 @@ func (r *PublisherReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	if err := r.Get(ctx, req.NamespacedName, &rec); err != nil {
 		return ctrl.Result{}, fmt.Errorf("get recommendation: %w", client.IgnoreNotFound(err))
 	}
-	if rec.Status.PRURL != "" {
-		return ctrl.Result{}, nil
+	if !rec.DeletionTimestamp.IsZero() {
+		return r.cleanup(ctx, &rec)
 	}
 	if rec.Spec.Target.Kind != "Deployment" {
 		return r.finish(ctx, &rec, "UnsupportedKind", "Skipped", "only Deployment recommendations are publishable")
@@ -69,37 +72,38 @@ func (r *PublisherReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		r.event(&rec, corev1.EventTypeWarning, "PublishFailed", err.Error())
 		return ctrl.Result{}, err
 	}
+	forgejoClient, err := r.newForgejoClient(policy, token)
+	if err != nil {
+		r.event(&rec, corev1.EventTypeWarning, "PublishFailed", err.Error())
+		return ctrl.Result{}, err
+	}
 
 	var live appsv1.Deployment
 	if err := r.Get(ctx, client.ObjectKey{
 		Namespace: rec.Spec.Target.Namespace,
 		Name:      rec.Spec.Target.Name,
 	}, &live); err != nil {
+		if apierrors.IsNotFound(err) {
+			if !policy.Spec.DryRun {
+				closed, closeErr := publisher.CloseForRecommendation(ctx, forgejoClient, &rec)
+				if closeErr != nil {
+					r.event(&rec, corev1.EventTypeWarning, "PublishFailed", closeErr.Error())
+					return ctrl.Result{}, closeErr
+				}
+				r.event(&rec, corev1.EventTypeNormal, "TargetMissing",
+					fmt.Sprintf("target deployment no longer exists; closed %d open PR(s)", closed))
+			}
+			return r.finish(ctx, &rec, "TargetMissing", "", "target deployment no longer exists")
+		}
 		return ctrl.Result{}, err
 	}
 	if helmManaged(&live) {
 		return r.finish(ctx, &rec, "HelmManaged", "Skipped", "Helm-managed workloads are advisory-only")
 	}
 
-	factory := r.ClientFactory
-	if factory == nil {
-		factory = func(url, repository, token string) (publisher.Client, error) {
-			return forgejo.New(url, repository, token)
-		}
-	}
-	forgejoClient, err := factory(policy.Spec.GitOps.URL, policy.Spec.GitOps.Repository, token)
-	if err != nil {
-		r.event(&rec, corev1.EventTypeWarning, "PublishFailed", err.Error())
-		return ctrl.Result{}, err
-	}
-
 	baseBranch := policy.Spec.GitOps.Branch
 	if baseBranch == "" {
 		baseBranch = "main"
-	}
-	now := time.Now()
-	if r.Now != nil {
-		now = r.Now()
 	}
 	opts := publisher.Options{
 		Client:         forgejoClient,
@@ -107,7 +111,6 @@ func (r *PublisherReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		BaseBranch:     baseBranch,
 		Live:           &live,
 		Recommendation: &rec,
-		Now:            now,
 	}
 
 	if policy.Spec.DryRun {
@@ -121,6 +124,24 @@ func (r *PublisherReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		return r.finish(ctx, &rec, "DryRun", "DryRun", "dry-run: recommendation rendered but not published")
 	}
 
+	if publisher.Satisfied(&live, &rec) {
+		closed, err := publisher.CloseForRecommendation(ctx, forgejoClient, &rec)
+		if err != nil {
+			r.event(&rec, corev1.EventTypeWarning, "PublishFailed", err.Error())
+			return ctrl.Result{}, err
+		}
+		r.event(&rec, corev1.EventTypeNormal, "Satisfied",
+			fmt.Sprintf("recommendation already satisfied; closed %d open PR(s)", closed))
+		return r.finish(ctx, &rec, "Satisfied", "", "recommendation no longer applies")
+	}
+
+	if !controllerutil.ContainsFinalizer(&rec, PublisherFinalizer) {
+		controllerutil.AddFinalizer(&rec, PublisherFinalizer)
+		if err := r.Update(ctx, &rec); err != nil {
+			return ctrl.Result{}, fmt.Errorf("add publisher finalizer: %w", err)
+		}
+	}
+
 	result, err := publisher.Publish(ctx, opts)
 	if err != nil {
 		r.event(&rec, corev1.EventTypeWarning, "PublishFailed", err.Error())
@@ -131,8 +152,51 @@ func (r *PublisherReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	}
 
 	rec.Status.PRURL = result.URL
-	r.event(&rec, corev1.EventTypeNormal, "Published", "opened "+result.URL)
+	if result.Existing {
+		r.event(&rec, corev1.EventTypeNormal, "PRExists", "reused "+result.URL)
+	} else {
+		r.event(&rec, corev1.EventTypeNormal, "Published", "opened "+result.URL)
+	}
 	return r.finish(ctx, &rec, "PRCreated", "", "pull request created")
+}
+
+func (r *PublisherReconciler) cleanup(ctx context.Context, rec *alidadev1alpha1.RightsizingRecommendation) (ctrl.Result, error) {
+	logger := log.FromContext(ctx)
+	if !controllerutil.ContainsFinalizer(rec, PublisherFinalizer) {
+		return ctrl.Result{}, nil
+	}
+
+	policy, err := r.policyFor(ctx, rec)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if policy != nil && policy.Spec.GitOps.Provider != "" {
+		if token, tokenErr := r.token(ctx, policy); tokenErr != nil {
+			r.event(rec, corev1.EventTypeWarning, "PublishFailed", tokenErr.Error())
+			logger.Error(tokenErr, "read token while deleting recommendation")
+		} else if client, clientErr := r.newForgejoClient(policy, token); clientErr != nil {
+			r.event(rec, corev1.EventTypeWarning, "PublishFailed", clientErr.Error())
+			logger.Error(clientErr, "create forgejo client while deleting recommendation")
+		} else if closed, closeErr := publisher.CloseForRecommendation(ctx, client, rec); closeErr != nil {
+			r.event(rec, corev1.EventTypeWarning, "PublishFailed", closeErr.Error())
+			logger.Error(closeErr, "close pull requests while deleting recommendation")
+		} else {
+			logger.Info("closed pull requests for deleted recommendation", "count", closed)
+		}
+	}
+
+	controllerutil.RemoveFinalizer(rec, PublisherFinalizer)
+	if err := r.Update(ctx, rec); err != nil {
+		return ctrl.Result{}, fmt.Errorf("remove publisher finalizer: %w", err)
+	}
+	return ctrl.Result{}, nil
+}
+
+func (r *PublisherReconciler) newForgejoClient(policy *alidadev1alpha1.CostPolicy, token string) (publisher.Client, error) {
+	if r.ClientFactory != nil {
+		return r.ClientFactory(policy.Spec.GitOps.URL, policy.Spec.GitOps.Repository, token)
+	}
+	return forgejo.New(policy.Spec.GitOps.URL, policy.Spec.GitOps.Repository, token)
 }
 
 func (r *PublisherReconciler) policyFor(ctx context.Context, rec *alidadev1alpha1.RightsizingRecommendation) (*alidadev1alpha1.CostPolicy, error) {

@@ -4,7 +4,9 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 
 	alidadev1alpha1 "github.com/blakeridgway/alidade/api/v1alpha1"
 	"github.com/blakeridgway/alidade/internal/forgejo"
@@ -14,6 +16,7 @@ type fakePublishClient struct {
 	fakeManifestClient
 	branchName string
 	branchFrom string
+	put        bool
 	putPath    string
 	putBranch  string
 	putMessage string
@@ -24,6 +27,8 @@ type fakePublishClient struct {
 	prTitle    string
 	prBody     string
 	pr         forgejo.PullRequest
+	open       []forgejo.PullRequest
+	closed     []int
 }
 
 func (f *fakePublishClient) EnsureBranch(_ context.Context, name, from string) error {
@@ -33,6 +38,7 @@ func (f *fakePublishClient) EnsureBranch(_ context.Context, name, from string) e
 }
 
 func (f *fakePublishClient) PutFile(_ context.Context, filePath, branch, message string, content []byte, sha string) error {
+	f.put = true
 	f.putPath = filePath
 	f.putBranch = branch
 	f.putMessage = message
@@ -47,6 +53,15 @@ func (f *fakePublishClient) CreatePullRequest(_ context.Context, head, base, tit
 	f.prTitle = title
 	f.prBody = body
 	return f.pr, nil
+}
+
+func (f *fakePublishClient) ListOpenPullRequests(context.Context) ([]forgejo.PullRequest, error) {
+	return f.open, nil
+}
+
+func (f *fakePublishClient) ClosePullRequest(_ context.Context, number int) error {
+	f.closed = append(f.closed, number)
+	return nil
 }
 
 func TestPublish(t *testing.T) {
@@ -75,25 +90,21 @@ spec:
 		},
 		pr: forgejo.PullRequest{Number: 9, URL: "https://forgejo.example/owner/repo/pulls/9"},
 	}
-	now := time.Date(2026, 12, 11, 5, 30, 0, 0, time.UTC)
-
 	got, err := Publish(context.Background(), Options{
 		Client:         client,
 		Root:           "clusters/prod",
 		BaseBranch:     "main",
 		Live:           live,
 		Recommendation: rec,
-		Now:            now,
 	})
 	if err != nil {
 		t.Fatalf("Publish: %v", err)
 	}
 
-	wantBranch := "alidade/rightsize-prod-api-20261211-053000"
-	if got.Branch != wantBranch {
-		t.Fatalf("branch = %q, want %q", got.Branch, wantBranch)
+	if !strings.HasPrefix(got.Branch, "alidade/rightsize-prod-api-") || len(got.Hash) != 12 {
+		t.Fatalf("branch/hash = %q/%q", got.Branch, got.Hash)
 	}
-	if client.branchName != wantBranch || client.branchFrom != "main" {
+	if client.branchName != got.Branch || client.branchFrom != "main" {
 		t.Fatalf("EnsureBranch = %q from %q", client.branchName, client.branchFrom)
 	}
 	if client.putPath != "clusters/prod/apps.yaml" || client.putSHA != "abc" {
@@ -103,7 +114,7 @@ spec:
 		!strings.Contains(string(client.putContent), "memory: 256Mi") {
 		t.Fatalf("patched content:\n%s", client.putContent)
 	}
-	if client.prHead != wantBranch || client.prBase != "main" {
+	if client.prHead != got.Branch || client.prBase != "main" {
 		t.Fatalf("PR head/base = %q/%q", client.prHead, client.prBase)
 	}
 	if !strings.Contains(client.prTitle, "CPU 500m -> 120m") {
@@ -112,8 +123,124 @@ spec:
 	if !strings.Contains(client.prBody, "Manifest: `clusters/prod/apps.yaml`") {
 		t.Fatalf("PR body = %q", client.prBody)
 	}
-	if got.Number != 9 || got.URL == "" {
+	if !strings.Contains(client.prBody, ";hash="+got.Hash) {
+		t.Fatalf("PR body missing content hash: %q", client.prBody)
+	}
+	if got.Number != 9 || got.URL == "" || got.Existing {
 		t.Fatalf("result = %+v", got)
+	}
+}
+
+func newPublishFixture() (*fakePublishClient, Options) {
+	manifest := []byte(`apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: prod
+spec:
+  template:
+    spec:
+      containers:
+        - name: api
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+`)
+	live := testLiveDeployment()
+	live.Annotations = map[string]string{ManifestPathAnnotation: "clusters/prod/apps.yaml"}
+	rec := testRecommendation()
+	client := &fakePublishClient{
+		fakeManifestClient: fakeManifestClient{
+			file: forgejo.File{SHA: "abc", Content: manifest},
+		},
+		pr: forgejo.PullRequest{Number: 9, URL: "https://forgejo.example/owner/repo/pulls/9"},
+	}
+	return client, Options{
+		Client:         client,
+		Root:           "clusters/prod",
+		BaseBranch:     "main",
+		Live:           live,
+		Recommendation: rec,
+	}
+}
+
+func TestPublishSkipsEquivalentOpenPR(t *testing.T) {
+	client, opts := newPublishFixture()
+	plan, err := BuildPlan(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("BuildPlan: %v", err)
+	}
+	client.open = []forgejo.PullRequest{{
+		Number: 3,
+		URL:    "https://forgejo.example/owner/repo/pulls/3",
+		Head:   "alidade/rightsize-prod-api-differentbranch",
+		Body:   "<!-- " + recommendationMarker(opts.Recommendation) + ";hash=" + plan.Hash + " -->",
+		State:  "open",
+	}}
+
+	got, err := Publish(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	if !got.Existing || got.Number != 3 {
+		t.Fatalf("result = %+v", got)
+	}
+	if client.branchName != "" || client.put || client.prHead != "" {
+		t.Fatal("equivalent PR should not write to the repository")
+	}
+}
+
+func TestPublishClosesStaleOpenPR(t *testing.T) {
+	client, opts := newPublishFixture()
+	oldHash := "000000000000"
+	client.open = []forgejo.PullRequest{{
+		Number: 4,
+		URL:    "https://forgejo.example/owner/repo/pulls/4",
+		Head:   "alidade/rightsize-prod-api-" + oldHash,
+		Body:   "<!-- " + recommendationMarker(opts.Recommendation) + ";hash=" + oldHash + " -->",
+		State:  "open",
+	}}
+
+	got, err := Publish(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	if len(client.closed) != 1 || client.closed[0] != 4 {
+		t.Fatalf("closed = %v, want [4]", client.closed)
+	}
+	if got.Existing || client.branchName == "" || !client.put || client.prHead == "" {
+		t.Fatalf("new PR not created: result=%+v client=%+v", got, client)
+	}
+}
+
+func TestCloseForRecommendation(t *testing.T) {
+	rec := testRecommendation()
+	client := &fakePublishClient{open: []forgejo.PullRequest{
+		{Number: 1, Body: "<!-- " + recommendationMarker(rec) + ";hash=abc -->"},
+		{Number: 2, Body: "<!-- alidade:recommendation=Deployment/other/ns;hash=abc -->"},
+	}}
+
+	closed, err := CloseForRecommendation(context.Background(), client, rec)
+	if err != nil {
+		t.Fatalf("CloseForRecommendation: %v", err)
+	}
+	if closed != 1 || len(client.closed) != 1 || client.closed[0] != 1 {
+		t.Fatalf("closed = %v, want [1]", client.closed)
+	}
+}
+
+func TestSatisfied(t *testing.T) {
+	rec := testRecommendation()
+	live := testLiveDeployment()
+	if Satisfied(live, rec) {
+		t.Fatal("500m/512Mi should not satisfy a 120m/256Mi recommendation")
+	}
+
+	live.Spec.Template.Spec.Containers[0].Resources.Requests[corev1.ResourceCPU] = resource.MustParse("100m")
+	live.Spec.Template.Spec.Containers[0].Resources.Requests[corev1.ResourceMemory] = resource.MustParse("128Mi")
+	if !Satisfied(live, rec) {
+		t.Fatal("100m/128Mi should satisfy a 120m/256Mi recommendation")
 	}
 }
 
@@ -122,8 +249,8 @@ func TestBranchNameSanitizes(t *testing.T) {
 	rec.Spec.Target.Namespace = "Prod_Apps"
 	rec.Spec.Target.Name = "API/v2"
 
-	got := BranchName(rec, time.Date(2026, 12, 11, 5, 30, 0, 0, time.UTC))
-	want := "alidade/rightsize-prod-apps-api-v2-20261211-053000"
+	got := BranchName(rec, "abc123def456")
+	want := "alidade/rightsize-prod-apps-api-v2-abc123def456"
 	if got != want {
 		t.Fatalf("BranchName = %q, want %q", got, want)
 	}
