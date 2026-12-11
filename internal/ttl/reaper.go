@@ -9,10 +9,10 @@ import (
 )
 
 // ExpiresAtAnnotation marks a namespace for reaping. The value is RFC3339.
-const ExpiresAtAnnotation = "alidade.io/expires-at"
+const ExpiresAtAnnotation = "alidade.ridgwaysystems.org/expires-at"
 
 // OwnerAnnotation records who owns an ephemeral namespace.
-const OwnerAnnotation = "alidade.io/owner"
+const OwnerAnnotation = "alidade.ridgwaysystems.org/owner"
 
 // Decision is the action the reaper should take for a namespace.
 type Decision int

@@ -4,7 +4,7 @@ Alidade is configured through a cluster-scoped `CostPolicy`. The full sample
 lives at [`config/samples/costpolicy.yaml`](../config/samples/costpolicy.yaml).
 
 ```yaml
-apiVersion: alidade.example.com/v1alpha1
+apiVersion: alidade.ridgwaysystems.org/v1alpha1
 kind: CostPolicy
 metadata:
   name: default
@@ -40,7 +40,7 @@ spec:
 | `allocationStrategy` | `requests` or `usage` | `requests` | Reserved; `alidade cost` currently uses request-hours |
 | `ignoreNamespaces` | list of strings | `[]` | Adds to the built-in ignore list |
 | `dryRun` | boolean | `true` | Reserved for the planned PR publisher; recommendations are always advisory |
-| `ttlDefault` | duration string | — | Reserved; the reaper uses `alidade.io/expires-at` |
+| `ttlDefault` | duration string | — | Reserved; the reaper uses `alidade.ridgwaysystems.org/expires-at` |
 | `gitops` | object | — | Target for the planned PR publisher |
 
 The built-in ignore list is `kube-system`, `kube-public`, `kube-node-lease`, and
@@ -58,7 +58,7 @@ target. It is not used yet.
 | `url` | Base URL of the Forgejo instance |
 | `repository` | `owner/name` of the GitOps repository |
 | `branch` | Base branch for pull requests |
-| `path` | Directory containing the manifests |
+| `path` | Directory containing the manifests; also the fallback search root |
 | `tokenSecret` | Secret containing the API token |
 | `tokenSecretKey` | Key inside that Secret |
 
@@ -80,10 +80,15 @@ target. It is not used yet.
 - `allocationStrategy` is reserved. `alidade cost` currently allocates by
   request-hours.
 - `ttlDefault` is not used by the reaper yet. The reaper acts only on the
-  `alidade.io/expires-at` annotation; set it explicitly on ephemeral
-  namespaces.
+  `alidade.ridgwaysystems.org/expires-at` annotation; set it explicitly on
+  ephemeral namespaces.
 - The reaper's own dry-run and warning window are Helm values
   (`ttlReaper.dryRun` and `ttlReaper.warningLead`), not part of this CRD.
+- The planned publisher locates a workload by its
+  `alidade.ridgwaysystems.org/manifest-path` annotation first, then by
+  searching `gitops.path` for exactly one identity
+  match. Helm-managed workloads are advisory-only in v0.2. See
+  [manifest-location.md](manifest-location.md).
 - The operator treats missing Prometheus data as neutral: it uses the current
   request rather than recommending a cut.
 

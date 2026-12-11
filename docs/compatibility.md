@@ -36,8 +36,9 @@ documented, not to pretend the API is stable.
 
 ## Annotations and labels
 
-`alidade.io/expires-at` and `alidade.io/owner` are part of the user-facing
-contract. Changes follow the same deprecation process.
+`alidade.ridgwaysystems.org/expires-at` and `alidade.ridgwaysystems.org/owner`
+are part of the user-facing contract. Changes follow the same deprecation
+process.
 
 ## Deprecation process
 

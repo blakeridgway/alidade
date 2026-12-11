@@ -9,7 +9,7 @@ import (
 
 var (
 	// GroupVersion is the group and version for this API.
-	GroupVersion = schema.GroupVersion{Group: "alidade.example.com", Version: "v1alpha1"}
+	GroupVersion = schema.GroupVersion{Group: "alidade.ridgwaysystems.org", Version: "v1alpha1"}
 
 	// SchemeBuilder registers the API types with a scheme.
 	SchemeBuilder = &scheme.Builder{GroupVersion: GroupVersion}

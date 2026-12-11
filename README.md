@@ -64,6 +64,7 @@ boundaries, design decisions, and repository layout.
 |---|---|
 | [Quickstart: kind + Prometheus](docs/quickstart-kind.md) | Clean-cluster install and first recommendation |
 | [Architecture](docs/architecture.md) | Data flow, components, layout, design decisions |
+| [Manifest location](docs/manifest-location.md) | How the PR publisher finds the file that owns a workload |
 | [Configuration](docs/configuration.md) | `CostPolicy` fields, defaults, and examples |
 | [Cost attribution](docs/attribution.md) | Azure export → namespace allocation |
 | [End-to-end test](docs/e2e.md) | Automated kind + Prometheus test |
