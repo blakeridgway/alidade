@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -24,10 +25,14 @@ type File struct {
 	Content []byte
 }
 
-// PullRequest identifies a created pull request.
+// PullRequest identifies a pull request.
 type PullRequest struct {
 	Number int
 	URL    string
+	Head   string
+	Title  string
+	Body   string
+	State  string
 }
 
 // APIError is a non-2xx response from Forgejo.
@@ -142,12 +147,9 @@ func (c *Client) PutFile(ctx context.Context, filePath, branch, message string, 
 	return c.do(ctx, method, c.contentsPath(filePath), body, nil)
 }
 
-// CreatePullRequest opens a pull request and returns its number and URL.
+// CreatePullRequest opens a pull request and returns its metadata.
 func (c *Client) CreatePullRequest(ctx context.Context, head, base, title, body string) (PullRequest, error) {
-	var raw struct {
-		Number  int    `json:"number"`
-		HTMLURL string `json:"html_url"`
-	}
+	var raw pullResponse
 	err := c.do(ctx, http.MethodPost, c.repoPath()+"/pulls", map[string]string{
 		"head":  head,
 		"base":  base,
@@ -157,7 +159,59 @@ func (c *Client) CreatePullRequest(ctx context.Context, head, base, title, body 
 	if err != nil {
 		return PullRequest{}, err
 	}
-	return PullRequest{Number: raw.Number, URL: raw.HTMLURL}, nil
+	return raw.pullRequest(), nil
+}
+
+// ListOpenPullRequests returns up to 500 open pull requests.
+func (c *Client) ListOpenPullRequests(ctx context.Context) ([]PullRequest, error) {
+	const limit = 50
+	var all []PullRequest
+	for page := 1; page <= 10; page++ {
+		query := url.Values{
+			"state": {"open"},
+			"limit": {strconv.Itoa(limit)},
+			"page":  {strconv.Itoa(page)},
+		}
+		var raw []pullResponse
+		if err := c.do(ctx, http.MethodGet, c.repoPath()+"/pulls?"+query.Encode(), nil, &raw); err != nil {
+			return nil, err
+		}
+		for _, pr := range raw {
+			all = append(all, pr.pullRequest())
+		}
+		if len(raw) < limit {
+			break
+		}
+	}
+	return all, nil
+}
+
+// ClosePullRequest closes an open pull request.
+func (c *Client) ClosePullRequest(ctx context.Context, number int) error {
+	return c.do(ctx, http.MethodPatch, c.repoPath()+"/pulls/"+strconv.Itoa(number),
+		map[string]string{"state": "closed"}, nil)
+}
+
+type pullResponse struct {
+	Number  int    `json:"number"`
+	HTMLURL string `json:"html_url"`
+	Head    struct {
+		Ref string `json:"ref"`
+	} `json:"head"`
+	Title string `json:"title"`
+	Body  string `json:"body"`
+	State string `json:"state"`
+}
+
+func (p pullResponse) pullRequest() PullRequest {
+	return PullRequest{
+		Number: p.Number,
+		URL:    p.HTMLURL,
+		Head:   p.Head.Ref,
+		Title:  p.Title,
+		Body:   p.Body,
+		State:  p.State,
+	}
 }
 
 // Archive downloads a repository archive for ref. It is used for the manifest

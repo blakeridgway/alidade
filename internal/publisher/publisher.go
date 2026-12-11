@@ -2,23 +2,27 @@ package publisher
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strings"
-	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 
 	alidadev1alpha1 "github.com/blakeridgway/alidade/api/v1alpha1"
 	"github.com/blakeridgway/alidade/internal/forgejo"
 )
 
-// Client is the Forgejo surface needed to publish a recommendation.
+// Client is the Forgejo surface needed to publish and clean up recommendations.
 type Client interface {
 	ManifestClient
 	EnsureBranch(ctx context.Context, name, from string) error
 	PutFile(ctx context.Context, filePath, branch, message string, content []byte, sha string) error
 	CreatePullRequest(ctx context.Context, head, base, title, body string) (forgejo.PullRequest, error)
+	ListOpenPullRequests(ctx context.Context) ([]forgejo.PullRequest, error)
+	ClosePullRequest(ctx context.Context, number int) error
 }
 
 // Options describes one publish attempt.
@@ -28,23 +32,25 @@ type Options struct {
 	BaseBranch     string
 	Live           *appsv1.Deployment
 	Recommendation *alidadev1alpha1.RightsizingRecommendation
-	Now            time.Time
 }
 
 // Plan is the rendered change before any repository writes.
 type Plan struct {
 	Branch   string
+	Hash     string
 	Path     string
 	Content  []byte
 	Manifest Manifest
 }
 
-// Result describes a published pull request.
+// Result describes a published or already-open pull request.
 type Result struct {
-	Branch string
-	Path   string
-	Number int
-	URL    string
+	Branch   string
+	Hash     string
+	Path     string
+	Number   int
+	URL      string
+	Existing bool
 }
 
 // BuildPlan resolves the owning manifest and renders the patched deployment.
@@ -61,9 +67,6 @@ func BuildPlan(ctx context.Context, opts Options) (Plan, error) {
 	if strings.TrimSpace(opts.BaseBranch) == "" {
 		return Plan{}, fmt.Errorf("base branch is required")
 	}
-	if opts.Now.IsZero() {
-		opts.Now = time.Now()
-	}
 
 	manifest, err := Resolve(ctx, opts.Client, opts.Root, opts.BaseBranch, opts.Live, opts.Recommendation)
 	if err != nil {
@@ -73,8 +76,10 @@ func BuildPlan(ctx context.Context, opts Options) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
+	hash := ContentHash([]byte(manifest.Path + "\x00" + opts.BaseBranch + "\x00" + string(content)))
 	return Plan{
-		Branch:   BranchName(opts.Recommendation, opts.Now),
+		Branch:   BranchName(opts.Recommendation, hash),
+		Hash:     hash,
 		Path:     manifest.Path,
 		Content:  content,
 		Manifest: manifest,
@@ -82,31 +87,123 @@ func BuildPlan(ctx context.Context, opts Options) (Plan, error) {
 }
 
 // Publish creates a branch, commits the rendered manifest, and opens a PR.
+// Equivalent open PRs are reused and stale PRs for the same workload are
+// closed.
 func Publish(ctx context.Context, opts Options) (Result, error) {
 	plan, err := BuildPlan(ctx, opts)
 	if err != nil {
 		return Result{}, err
 	}
+
+	open, err := opts.Client.ListOpenPullRequests(ctx)
+	if err != nil {
+		return Result{}, fmt.Errorf("list open pull requests: %w", err)
+	}
+	existing, stale := classifyPullRequests(open, opts.Recommendation, plan)
+	for _, pr := range stale {
+		if err := opts.Client.ClosePullRequest(ctx, pr.Number); err != nil {
+			return Result{}, fmt.Errorf("close stale pull request #%d: %w", pr.Number, err)
+		}
+	}
+	if existing != nil {
+		return Result{
+			Branch:   existing.Head,
+			Hash:     plan.Hash,
+			Path:     plan.Path,
+			Number:   existing.Number,
+			URL:      existing.URL,
+			Existing: true,
+		}, nil
+	}
+
 	if err := opts.Client.EnsureBranch(ctx, plan.Branch, opts.BaseBranch); err != nil {
 		return Result{}, fmt.Errorf("create branch %s: %w", plan.Branch, err)
 	}
-	if err := opts.Client.PutFile(ctx, plan.Path, plan.Branch, CommitMessage(opts.Recommendation), plan.Content, plan.Manifest.SHA); err != nil {
+	sha := ""
+	file, err := opts.Client.GetFile(ctx, plan.Path, plan.Branch)
+	if err == nil {
+		sha = file.SHA
+	} else if !forgejo.IsNotFound(err) {
+		return Result{}, fmt.Errorf("read manifest %s on branch %s: %w", plan.Path, plan.Branch, err)
+	}
+	if err := opts.Client.PutFile(ctx, plan.Path, plan.Branch, CommitMessage(opts.Recommendation), plan.Content, sha); err != nil {
 		return Result{}, fmt.Errorf("commit manifest %s: %w", plan.Path, err)
 	}
 	pr, err := opts.Client.CreatePullRequest(ctx, plan.Branch, opts.BaseBranch,
-		Title(opts.Recommendation), Body(opts.Recommendation, plan.Path))
+		Title(opts.Recommendation), Body(opts.Recommendation, plan.Path, plan.Hash))
 	if err != nil {
 		return Result{}, fmt.Errorf("create pull request: %w", err)
 	}
-	return Result{Branch: plan.Branch, Path: plan.Path, Number: pr.Number, URL: pr.URL}, nil
+	return Result{
+		Branch: plan.Branch,
+		Hash:   plan.Hash,
+		Path:   plan.Path,
+		Number: pr.Number,
+		URL:    pr.URL,
+	}, nil
 }
 
-// BranchName returns a unique, readable branch name for a recommendation.
-func BranchName(rec *alidadev1alpha1.RightsizingRecommendation, now time.Time) string {
+// CloseForRecommendation closes every open pull request that belongs to rec.
+func CloseForRecommendation(ctx context.Context, client Client, rec *alidadev1alpha1.RightsizingRecommendation) (int, error) {
+	open, err := client.ListOpenPullRequests(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("list open pull requests: %w", err)
+	}
+	closed := 0
+	for _, pr := range open {
+		if !sameRecommendation(pr, rec) {
+			continue
+		}
+		if err := client.ClosePullRequest(ctx, pr.Number); err != nil {
+			return closed, fmt.Errorf("close pull request #%d: %w", pr.Number, err)
+		}
+		closed++
+	}
+	return closed, nil
+}
+
+// Satisfied reports whether the live deployment already meets the
+// recommendation, so an open PR is no longer needed.
+func Satisfied(live *appsv1.Deployment, rec *alidadev1alpha1.RightsizingRecommendation) bool {
+	if live == nil || rec == nil {
+		return false
+	}
+	if rec.Spec.Current.CPUMilli == rec.Spec.Recommended.CPUMilli &&
+		rec.Spec.Current.MemoryBytes == rec.Spec.Recommended.MemoryBytes {
+		return true
+	}
+	cpu, mem := DeploymentRequests(live)
+	return cpu <= rec.Spec.Recommended.CPUMilli && mem <= rec.Spec.Recommended.MemoryBytes
+}
+
+// DeploymentRequests totals the container requests in a deployment.
+func DeploymentRequests(live *appsv1.Deployment) (cpuMilli, memBytes int64) {
+	if live == nil {
+		return 0, 0
+	}
+	for _, c := range live.Spec.Template.Spec.Containers {
+		if q, ok := c.Resources.Requests[corev1.ResourceCPU]; ok {
+			cpuMilli += q.MilliValue()
+		}
+		if q, ok := c.Resources.Requests[corev1.ResourceMemory]; ok {
+			memBytes += q.Value()
+		}
+	}
+	return cpuMilli, memBytes
+}
+
+// ContentHash returns a short stable hash for a rendered manifest.
+func ContentHash(content []byte) string {
+	sum := sha256.Sum256(content)
+	return hex.EncodeToString(sum[:])[:12]
+}
+
+// BranchName returns a stable branch name for a recommendation and content.
+func BranchName(rec *alidadev1alpha1.RightsizingRecommendation, hash string) string {
 	return fmt.Sprintf("alidade/rightsize-%s-%s-%s",
 		sanitizeRef(rec.Spec.Target.Namespace),
 		sanitizeRef(rec.Spec.Target.Name),
-		now.UTC().Format("20060102-150405"),
+		hash,
 	)
 }
 
@@ -126,7 +223,7 @@ func Title(rec *alidadev1alpha1.RightsizingRecommendation) string {
 }
 
 // Body describes the recommendation and the file that was patched.
-func Body(rec *alidadev1alpha1.RightsizingRecommendation, manifestPath string) string {
+func Body(rec *alidadev1alpha1.RightsizingRecommendation, manifestPath, hash string) string {
 	var b strings.Builder
 	b.WriteString("Automated rightsizing proposal from Alidade.\n\n")
 	fmt.Fprintf(&b, "| Resource | Current | Recommended |\n")
@@ -140,7 +237,64 @@ func Body(rec *alidadev1alpha1.RightsizingRecommendation, manifestPath string) s
 		fmt.Fprintf(&b, "Estimated monthly savings: %s\n", rec.Spec.EstimatedMonthlySavings)
 	}
 	b.WriteString("\nAlidade never mutates live workloads; review the diff before merging.")
+	fmt.Fprintf(&b, "\n\n<!-- %s;hash=%s -->\n", recommendationMarker(rec), hash)
 	return b.String()
+}
+
+func classifyPullRequests(open []forgejo.PullRequest, rec *alidadev1alpha1.RightsizingRecommendation, plan Plan) (*forgejo.PullRequest, []forgejo.PullRequest) {
+	var existing *forgejo.PullRequest
+	var stale []forgejo.PullRequest
+	for i := range open {
+		pr := &open[i]
+		if !sameRecommendation(*pr, rec) {
+			continue
+		}
+		if pr.Head == plan.Branch || hashFromBody(pr.Body) == plan.Hash {
+			if existing == nil {
+				existing = pr
+				continue
+			}
+		}
+		stale = append(stale, *pr)
+	}
+	return existing, stale
+}
+
+func sameRecommendation(pr forgejo.PullRequest, rec *alidadev1alpha1.RightsizingRecommendation) bool {
+	if strings.Contains(pr.Body, recommendationMarker(rec)+";") {
+		return true
+	}
+	return strings.HasPrefix(pr.Head, branchPrefix(rec))
+}
+
+func recommendationMarker(rec *alidadev1alpha1.RightsizingRecommendation) string {
+	return fmt.Sprintf("alidade:recommendation=%s/%s/%s",
+		rec.Spec.Target.Kind, rec.Spec.Target.Namespace, rec.Spec.Target.Name)
+}
+
+func branchPrefix(rec *alidadev1alpha1.RightsizingRecommendation) string {
+	return fmt.Sprintf("alidade/rightsize-%s-%s-",
+		sanitizeRef(rec.Spec.Target.Namespace),
+		sanitizeRef(rec.Spec.Target.Name),
+	)
+}
+
+func hashFromBody(body string) string {
+	marker := "alidade:recommendation="
+	i := strings.Index(body, marker)
+	if i < 0 {
+		return ""
+	}
+	rest := body[i+len(marker):]
+	j := strings.Index(rest, ";hash=")
+	if j < 0 {
+		return ""
+	}
+	rest = rest[j+len(";hash="):]
+	if k := strings.IndexAny(rest, " \n\r\t-"); k >= 0 {
+		rest = rest[:k]
+	}
+	return rest
 }
 
 func formatCPU(milli int64) string {

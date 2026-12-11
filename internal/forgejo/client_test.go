@@ -147,6 +147,65 @@ func TestPutFileUpdate(t *testing.T) {
 	}
 }
 
+func TestListOpenPullRequests(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Errorf("method = %s, want GET", r.Method)
+		}
+		if r.URL.Path != "/api/v1/repos/owner/repo/pulls" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		if got := r.URL.Query().Get("state"); got != "open" {
+			t.Errorf("state = %q, want open", got)
+		}
+		_ = json.NewEncoder(w).Encode([]map[string]any{{
+			"number":   3,
+			"html_url": "https://forgejo.example/owner/repo/pulls/3",
+			"title":    "rightsize: prod/api",
+			"body":     "body",
+			"state":    "open",
+			"head":     map[string]string{"ref": "alidade/rightsize-prod-api-abc123"},
+		}})
+	})
+
+	prs, err := c.ListOpenPullRequests(context.Background())
+	if err != nil {
+		t.Fatalf("ListOpenPullRequests: %v", err)
+	}
+	if len(prs) != 1 {
+		t.Fatalf("len = %d, want 1", len(prs))
+	}
+	if prs[0].Number != 3 || prs[0].Head != "alidade/rightsize-prod-api-abc123" || prs[0].State != "open" {
+		t.Fatalf("pull request = %+v", prs[0])
+	}
+}
+
+func TestClosePullRequest(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPatch {
+			t.Errorf("method = %s, want PATCH", r.Method)
+		}
+		if r.URL.Path != "/api/v1/repos/owner/repo/pulls/12" {
+			t.Errorf("path = %q", r.URL.Path)
+		}
+		var body struct {
+			State string `json:"state"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode body: %v", err)
+			return
+		}
+		if body.State != "closed" {
+			t.Errorf("state = %q, want closed", body.State)
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+
+	if err := c.ClosePullRequest(context.Background(), 12); err != nil {
+		t.Fatalf("ClosePullRequest: %v", err)
+	}
+}
+
 func TestCreatePullRequest(t *testing.T) {
 	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {

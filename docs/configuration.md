@@ -54,6 +54,12 @@ operator namespace (`alidade-system` by default, or the Helm release
 namespace). A placeholder manifest is in
 [`config/samples/forgejo-secret.yaml`](../config/samples/forgejo-secret.yaml).
 
+Publishing is idempotent: the rendered content hash is part of the branch name
+and PR body, an equivalent open PR is reused, and older PRs for the same
+workload are closed. The operator also closes the PR once the live requests
+meet the recommendation and cleans up open PRs when the recommendation is
+deleted.
+
 | Field | Notes |
 |---|---|
 | `provider` | Currently `forgejo` |
