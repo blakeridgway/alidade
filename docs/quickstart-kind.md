@@ -96,15 +96,13 @@ kubectl -n monitoring get svc -l app.kubernetes.io/name=prometheus
 
 ## 3. Install Alidade
 
-Build the operator image, load it into kind, apply the CRDs, and install the
-chart. The ingest service is disabled because cost ingestion needs Azure
-exports; recommendations work without it.
+Build the operator image, load it into kind, and install the chart. Helm
+installs the CRDs on this first install. The ingest service is disabled because
+cost ingestion needs Azure exports; recommendations work without it.
 
 ```sh
 docker build -f Dockerfile.operator -t alidade-operator:quickstart .
 kind load docker-image alidade-operator:quickstart --name alidade-quickstart
-
-kubectl apply -f config/crd/bases
 
 helm upgrade --install alidade charts/alidade \
   --namespace alidade-system --create-namespace \
@@ -116,6 +114,10 @@ helm upgrade --install alidade charts/alidade \
 
 kubectl -n alidade-system rollout status deployment/alidade-operator --timeout=2m
 ```
+
+> On upgrades, Helm does not update the CRDs in `charts/alidade/crds`. Run
+> `make install-crds` first when the CRD manifests change. See
+> [Helm and CRDs](helm.md).
 
 Expected:
 
@@ -356,5 +358,5 @@ this quickstart deliberately leaves those out. See
 | `prometheusURL` connection refused | Use the service name from `kubectl -n monitoring get svc -l app.kubernetes.io/name=prometheus` |
 | No recommendation | Wait for the step 5 query to return `1`; then delete/reapply the CostPolicy |
 | Operator image not found | `docker images` and `kind load docker-image ... --name alidade-quickstart` |
-| CRD not found | `kubectl apply -f config/crd/bases` before `helm install` |
+| CRD schema mismatch after upgrade | Run `make install-crds` before `helm upgrade`; Helm does not update `crds/` |
 | Port 9090 already in use | Port-forward a different local port and update the `curl` URL |

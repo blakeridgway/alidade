@@ -9,8 +9,8 @@ the reconcile loop.
 2. Builds the operator image and loads it into kind.
 3. Installs `kube-prometheus-stack` with Grafana, Alertmanager, node-exporter,
    and kube-state-metrics disabled.
-4. Applies the CRDs and installs the Alidade Helm chart with the ingest service
-   disabled.
+4. Installs the Alidade Helm chart with the ingest service disabled; Helm
+   installs the CRDs from `charts/alidade/crds`.
 5. Deploys an over-requested `pause` workload (500m CPU request, near-zero
    usage).
 6. Waits until Prometheus has cAdvisor metrics for that workload.

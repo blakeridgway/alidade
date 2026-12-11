@@ -79,8 +79,7 @@ if [[ -z "$PROM_SVC" ]]; then
 fi
 echo "==> prometheus service: $PROM_SVC"
 
-echo "==> applying CRDs and Alidade"
-kubectl apply -f config/crd/bases
+echo "==> installing Alidade (CRDs included in the chart)"
 helm upgrade --install "$RELEASE" charts/alidade \
   --namespace "$ALIDADE_NS" --create-namespace \
   --set image.repository="${OPERATOR_IMAGE%:*}" \
@@ -88,6 +87,10 @@ helm upgrade --install "$RELEASE" charts/alidade \
   --set image.pullPolicy=IfNotPresent \
   --set ingest.enabled=false \
   --wait --timeout 5m
+
+kubectl get crd \
+  costpolicies.alidade.ridgwaysystems.org \
+  rightsizingrecommendations.alidade.ridgwaysystems.org >/dev/null
 
 echo "==> deploying sample workload"
 kubectl create namespace "$APP_NS" --dry-run=client -o yaml | kubectl apply -f - >/dev/null

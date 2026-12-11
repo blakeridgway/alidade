@@ -3,7 +3,7 @@ IMG         ?= ghcr.io/blakeridgway/alidade-operator:dev
 INGEST_IMG  ?= ghcr.io/blakeridgway/alidade-ingest:dev
 TTL_IMG     ?= ghcr.io/blakeridgway/alidade-ttl:dev
 
-.PHONY: all check build test vet fmt fmt-check lint rust-check rust-test helm-lint e2e audit labels install-crds build-images clean help
+.PHONY: all check build test vet fmt fmt-check lint rust-check rust-test helm-lint check-crds sync-crds e2e audit labels install-crds build-images clean help
 
 all: check
 
@@ -40,8 +40,15 @@ rust-check:
 rust-test:
 	cd ingest && cargo test
 
-helm-lint:
+helm-lint: check-crds
 	helm lint charts/alidade
+
+check-crds:
+	./scripts/check-crds.sh
+
+sync-crds:
+	mkdir -p charts/alidade/crds
+	cp config/crd/bases/*.yaml charts/alidade/crds/
 
 e2e:
 	./test/e2e/run.sh
@@ -73,6 +80,8 @@ help:
 	@echo "  rust-check    Run cargo check in ingest/"
 	@echo "  rust-test     Run cargo test in ingest/"
 	@echo "  helm-lint     Lint Helm chart in charts/alidade"
+	@echo "  check-crds    Verify chart CRDs match config/crd/bases"
+	@echo "  sync-crds     Copy config/crd/bases into charts/alidade/crds"
 	@echo "  e2e           Run kind + Prometheus end-to-end smoke test"
 	@echo "  audit         Run govulncheck and cargo audit"
 	@echo "  labels        Create repository labels"
