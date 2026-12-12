@@ -77,4 +77,39 @@ mod tests {
         assert!(rows[0].is_aks_related());
         assert_eq!(rows[0].cost, "892.50");
     }
+
+    #[test]
+    fn loads_gzipped_export_and_filters_aks() {
+        let rows = load_export(std::path::Path::new(
+            "../testdata/azure_export/gzip_export.csv.gz",
+        ))
+        .expect("load gzipped export");
+
+        assert_eq!(rows.len(), 4);
+
+        let first = &rows[0];
+        assert_eq!(first.period, "2026-12-01");
+        assert_eq!(
+            first.subscription_id,
+            "00000000-0000-0000-0000-000000000001"
+        );
+        assert_eq!(first.resource_group, "MC_rg-prod_aks-prod_westus2");
+        assert!(first
+            .resource_id
+            .contains("/virtualMachineScaleSets/aks-nodepool1-12345678-vmss"));
+        assert_eq!(first.meter, "Standard_D4s_v5");
+        assert_eq!(first.quantity, "744");
+        assert_eq!(first.cost, "892.50");
+        assert_eq!(first.currency, "USD");
+
+        let aks_rows: Vec<_> = rows.iter().filter(|row| row.is_aks_related()).collect();
+        assert_eq!(aks_rows.len(), 3);
+
+        let non_aks = rows
+            .iter()
+            .find(|row| row.resource_group == "rg-shared")
+            .expect("non-AKS fixture row");
+        assert_eq!(non_aks.cost, "5.00");
+        assert!(!non_aks.is_aks_related());
+    }
 }
