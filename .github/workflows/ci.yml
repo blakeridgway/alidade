@@ -39,6 +39,8 @@ jobs:
         run: go vet ./...
       - name: Build
         run: go build ./...
+      - name: Verify version ldflags
+        run: make check-version VERSION=v0.0.0-ci COMMIT="${GITHUB_SHA}" DATE=2026-01-01T00:00:00Z
 
   test:
     name: test

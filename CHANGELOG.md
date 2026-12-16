@@ -17,6 +17,9 @@ All notable changes to Alidade are documented here. The format follows
   recommendation.
 - Gzipped Azure export fixture test covering normalized rows and AKS filtering
   in the Rust ingest.
+- `alidade version` reports the version, commit, and build date injected with
+  Makefile `-ldflags`; the tag-driven release workflow builds and attaches CLI
+  binaries for linux/darwin amd64/arm64.
 - Quickstart guide for kind and kube-prometheus-stack that ends in a
   `RightsizingRecommendation`.
 - `.editorconfig` for consistent whitespace and line endings across Go, Rust,
