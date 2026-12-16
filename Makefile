@@ -3,14 +3,37 @@ IMG         ?= ghcr.io/blakeridgway/alidade-operator:dev
 INGEST_IMG  ?= ghcr.io/blakeridgway/alidade-ingest:dev
 TTL_IMG     ?= ghcr.io/blakeridgway/alidade-ttl:dev
 
-.PHONY: all check build test vet fmt fmt-check lint rust-check rust-test helm-lint check-crds sync-crds e2e audit labels install-crds build-images clean help
+ifeq ($(strip $(VERSION)),)
+VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+endif
+ifeq ($(strip $(COMMIT)),)
+COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
+endif
+ifeq ($(strip $(DATE)),)
+DATE := $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+endif
+LDFLAGS ?= -X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.date=$(DATE)
+GOOS    ?= $(shell go env GOOS)
+GOARCH  ?= $(shell go env GOARCH)
+CLI_OUT ?= bin/alidade
+
+.PHONY: all check build build-all build-cli check-version test vet fmt fmt-check lint rust-check rust-test helm-lint check-crds sync-crds e2e audit labels install-crds build-images clean help
 
 all: check
 
-check: fmt-check lint build test rust-test helm-lint
+check: fmt-check lint build test rust-test helm-lint check-version
 
-build:
+build: build-all build-cli
+
+build-all:
 	go build ./...
+
+build-cli:
+	mkdir -p $(dir $(CLI_OUT))
+	CGO_ENABLED=0 GOOS=$(GOOS) GOARCH=$(GOARCH) go build -trimpath -ldflags "$(LDFLAGS)" -o "$(CLI_OUT)" ./cmd/alidade
+
+check-version: build-cli
+	@test "$$($(CLI_OUT) version)" = "alidade $(VERSION) (commit $(COMMIT), built $(DATE))"
 
 test:
 	go test -race ./...
@@ -71,7 +94,9 @@ help:
 	@echo "Available targets:"
 	@echo "  all           Run full check suite (default)"
 	@echo "  check         Run fmt-check, lint, build, test, rust-test, and helm-lint"
-	@echo "  build         Build Go binaries"
+	@echo "  build         Build all Go packages and bin/alidade with version ldflags"
+	@echo "  build-cli     Build the alidade CLI for GOOS/GOARCH into CLI_OUT"
+	@echo "  check-version Verify the CLI reports the injected version, commit, and date"
 	@echo "  test          Run Go tests with race detector"
 	@echo "  vet           Run go vet"
 	@echo "  fmt           Format Go and Rust code"

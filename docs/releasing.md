@@ -45,21 +45,45 @@ version. Draft themes:
    git push origin main --follow-tags
    ```
 
-7. Verify the tag locally:
+8. Verify the tag locally:
 
    ```sh
    git tag -v v0.2.0
    ```
 
-8. Build and attach artifacts manually for now:
+Pushing a `v*` tag runs `.github/workflows/release.yml`. The workflow builds
+linux and darwin `amd64`/`arm64` CLI binaries with the Makefile's ldflags,
+verifies the injected version metadata, and uploads the binaries plus
+`SHA256SUMS` to the GitHub Release.
 
-   ```sh
-   make build
-   make build-images
-   helm package charts/alidade --destination dist
-   ```
+Build and publish container images and the Helm chart separately for now:
 
-9. Create the GitHub Release from the tag and paste the changelog section.
+```sh
+make build-images
+helm package charts/alidade --destination dist
+```
+
+## Version metadata
+
+`alidade version` reports the version, commit, and build date:
+
+```text
+alidade v0.2.0 (commit 4a612cb..., built 2026-12-15T00:00:00Z)
+```
+
+The Makefile injects them with `-ldflags`:
+
+```makefile
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
+DATE    ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+LDFLAGS ?= -X main.version=$(VERSION) -X main.commit=$(COMMIT) -X main.date=$(DATE)
+```
+
+`make build` builds all Go packages plus `bin/alidade`. `make build-cli`
+supports `GOOS`, `GOARCH`, and `CLI_OUT`, and `make check-version` asserts the
+binary reports the expected metadata. Override `VERSION`, `COMMIT`, and `DATE`
+to stamp an explicit build.
 
 ## Signing
 
@@ -69,6 +93,5 @@ verifies against `~/.config/git/allowed_signers`.
 
 ## Later
 
-Once releases become frequent, add a tag-triggered workflow that builds
-multi-arch binaries and images, publishes the Helm chart, emits an SBOM, and
-signs artifacts with cosign.
+Add multi-arch image publication, Helm chart publishing, an SBOM, and cosign
+signing to the release workflow.
