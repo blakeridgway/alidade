@@ -1,11 +1,11 @@
-FROM rust:1.83 AS build
+FROM rust:1.100-bookworm AS build
 WORKDIR /src
-COPY ingest/Cargo.toml ./
+COPY ingest/Cargo.toml ingest/Cargo.lock ./
 RUN mkdir src && echo 'fn main() {}' > src/main.rs \
-    && cargo build --release \
+    && cargo build --release --locked \
     && rm -rf src
 COPY ingest/src ./src
-RUN touch src/main.rs && cargo build --release
+RUN touch src/main.rs && cargo build --release --locked
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \

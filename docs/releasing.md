@@ -7,8 +7,9 @@ Releases are manual signed SemVer tags while the project is pre-1.0.
 `v0.x.y` until the API stabilizes. Until `1.0`, breaking changes bump the minor
 version. Draft themes:
 
-- `v0.1` — cost wiring, recommendations, TTL, and idempotent Forgejo publishing
-- `v0.2` — Helm values publishing and release automation
+- `v0.1` — cost wiring, recommendations, TTL, idempotent Forgejo publishing,
+  and release automation
+- `v0.2` — Helm values publishing
 - `v0.3` — Azure Blob + Parquet ingest
 
 ## Release checklist
@@ -51,16 +52,28 @@ version. Draft themes:
    git tag -v v0.2.0
    ```
 
-Pushing a `v*` tag runs `.github/workflows/release.yml`. The workflow builds
-linux and darwin `amd64`/`arm64` CLI binaries with the Makefile's ldflags,
-verifies the injected version metadata, and uploads the binaries plus
-`SHA256SUMS` to the GitHub Release.
+9. Review the draft GitHub Release created by the workflow, verify the assets
+   and checksums, then publish it.
 
-Build and publish container images and the Helm chart separately for now:
+Pushing a `v*` tag runs `.github/workflows/release.yml`. The workflow:
+
+- runs the Go and Rust test suites and verifies `make check-version`;
+- builds `alidade` for linux/darwin `amd64`/`arm64` with the Makefile ldflags;
+- builds `alidade-ingest` for linux `amd64`/`arm64`;
+- builds and pushes multi-arch images for `alidade-operator`,
+  `alidade-ingest`, and `alidade-ttl` to GHCR tagged with the release tag;
+- packages the Helm chart with the release tag as chart version and app version;
+- generates `SHA256SUMS` and creates a **draft** GitHub Release with all assets.
+
+Before a final release, test the workflow with a pre-release tag such as
+`v0.1.0-rc.1`. A pre-release tag still creates a draft release and images tagged
+with the pre-release tag. To validate without pushing images or creating a
+release, run the Release workflow manually from Actions, enter the pre-release
+tag, and leave `dry_run` enabled.
 
 ```sh
-make build-images
-helm package charts/alidade --destination dist
+git tag -s v0.1.0-rc.1 -m "v0.1.0-rc.1"
+git push origin v0.1.0-rc.1
 ```
 
 ## Version metadata
@@ -93,5 +106,4 @@ verifies against `~/.config/git/allowed_signers`.
 
 ## Later
 
-Add multi-arch image publication, Helm chart publishing, an SBOM, and cosign
-signing to the release workflow.
+Add an SBOM and cosign signing to the release workflow.

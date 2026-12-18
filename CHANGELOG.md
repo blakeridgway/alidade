@@ -18,8 +18,10 @@ All notable changes to Alidade are documented here. The format follows
 - Gzipped Azure export fixture test covering normalized rows and AKS filtering
   in the Rust ingest.
 - `alidade version` reports the version, commit, and build date injected with
-  Makefile `-ldflags`; the tag-driven release workflow builds and attaches CLI
-  binaries for linux/darwin amd64/arm64.
+  Makefile `-ldflags`. The tag-driven release workflow builds CLI and ingest
+  binaries, pushes multi-arch operator/ingest/TTL images, packages the Helm
+  chart with `SHA256SUMS`, and drafts a GitHub Release; it also supports a
+  manual dry-run dispatch.
 - Quickstart guide for kind and kube-prometheus-stack that ends in a
   `RightsizingRecommendation`.
 - `.editorconfig` for consistent whitespace and line endings across Go, Rust,
@@ -57,6 +59,8 @@ All notable changes to Alidade are documented here. The format follows
 - Go module now requires Go 1.26.12 and `golang.org/x/net` v0.64.0, addressing
   GO-2026-7037, GO-2026-7039, GO-2026-7049, GO-2026-7051, and GO-2026-7052
   reported by govulncheck. Container builds pin `golang:1.27.5`.
+- Ingest container builds pin `rust:1.100-bookworm` and use `Cargo.lock` with
+  `--locked`.
 - Containers run as non-root with read-only root filesystems, dropped
   capabilities, and a `RuntimeDefault` seccomp profile.
 
