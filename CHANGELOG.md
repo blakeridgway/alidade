@@ -53,6 +53,8 @@ All notable changes to Alidade are documented here. The format follows
 
 ### Changed
 
+- Recommendations leave at least 10m CPU for each container that requests CPU.
+  Idle workloads were previously recommended a request of 0.
 - CRD groups, annotations, and labels now use `alidade.ridgwaysystems.org`.
 - Commit signing is encouraged for contributors and required for releases; DCO
   sign-off is required for pull-request commits.
@@ -69,5 +71,35 @@ All notable changes to Alidade are documented here. The format follows
 
 ### Fixed
 
+- The Forgejo publisher can read its token under the shipped RBAC. The cached
+  client needed cluster-wide list and watch on Secrets, so publishing timed out.
+- Missing Prometheus data is no longer read as zero usage, which recommended
+  cutting requests to 0. `NaN` samples are treated as missing.
+- Recommendations no longer raise a request, which could exceed the limit, and
+  no longer cut a resource that is above its threshold.
+- Recommendations are withdrawn, and their PRs closed, when they stop applying.
+  Small usage drift no longer replaces the recommendation and its PR.
+- Usage of a Deployment no longer includes pods of Deployments that share its
+  name as a prefix (`api` and `api-gateway`), and publishing for one no longer
+  closes the other's PRs.
+- Rendered manifests keep their formatting and other documents. Previously a
+  `--- # comment` separator dropped the documents after it, an indented `---`
+  corrupted block scalars, memory from about 3Gi overflowed to a negative
+  request, and containers without a memory request gained `memory: "0"`.
+- Rendering scales from the live requests, so an outdated recommendation is not
+  applied twice, and no empty PR is opened when the base branch already has the
+  change.
+- Turning `dryRun` off publishes existing recommendations immediately, and
+  `dryRun` also suppresses closing PRs when a recommendation is deleted.
+- Deleted recommendations are no longer retried forever by the publisher.
+- The TTL reaper no longer deletes a namespace whose expiry was extended after
+  the reaper read it, and ignores namespaces that are already terminating.
+- `EstimatedMonthlySavings` accounts for the replica count.
+- Azure exports with `MM/DD/YYYY` dates no longer inflate monthly cost up to 30
+  times.
+- `alidade-ingest` shuts down on SIGTERM instead of waiting to be killed.
+- The chart enables leader election for the operator, and mounts the ingest
+  export at the directory of `ingest.export.mountPath`.
+- `alidade-ingest` declares the Apache-2.0 license.
 - `alidade report` now surfaces `SAVINGS/MO`.
 - Updated `serde_json` to 1.0.157 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650.

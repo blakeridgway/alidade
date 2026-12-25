@@ -3,10 +3,13 @@ package controller
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -331,6 +334,83 @@ func TestPublisherFinalizerClosesPR(t *testing.T) {
 				t.Fatal("publisher finalizer was not removed")
 			}
 		}
+	}
+}
+
+func TestPublisherFinalizerHonorsDryRun(t *testing.T) {
+	policy, rec, deployment := publisherTestObjects(true, false)
+	now := metav1.Now()
+	rec.DeletionTimestamp = &now
+	rec.Finalizers = []string{PublisherFinalizer}
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "forgejo", Namespace: "alidade-system"},
+		Data:       map[string][]byte{"token": []byte("secret")},
+	}
+	r, fakeForgejo, k8s := newPublisherTestReconciler(t, policy, rec, deployment, secret)
+	fakeForgejo.open = []forgejo.PullRequest{{
+		Number: 6,
+		Body:   "<!-- alidade:recommendation=Deployment/prod/api;hash=abc -->",
+	}}
+
+	if _, err := r.Reconcile(context.Background(), requestFor(rec)); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	if len(fakeForgejo.closed) != 0 {
+		t.Fatalf("dry-run closed pull requests %v", fakeForgejo.closed)
+	}
+	err := k8s.Get(context.Background(), ctrlclient.ObjectKeyFromObject(rec), &alidadev1alpha1.RightsizingRecommendation{})
+	if !apierrors.IsNotFound(err) {
+		t.Fatalf("recommendation still exists, err = %v", err)
+	}
+}
+
+func TestPublisherWaitsForSyncAfterMerge(t *testing.T) {
+	policy, rec, deployment := publisherTestObjects(false, false)
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "forgejo", Namespace: "alidade-system"},
+		Data:       map[string][]byte{"token": []byte("secret")},
+	}
+	r, fakeForgejo, k8s := newPublisherTestReconciler(t, policy, rec, deployment, secret)
+	fakeForgejo.file.Content = []byte(strings.NewReplacer("500m", "120m", "512Mi", "256Mi").Replace(string(fakeForgejo.file.Content)))
+
+	if _, err := r.Reconcile(context.Background(), requestFor(rec)); err != nil {
+		t.Fatalf("Reconcile: %v", err)
+	}
+	if fakeForgejo.branch != "" || fakeForgejo.put {
+		t.Fatal("published a change the base branch already has")
+	}
+	var got alidadev1alpha1.RightsizingRecommendation
+	if err := k8s.Get(context.Background(), ctrlclient.ObjectKeyFromObject(rec), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Status.Phase != "AwaitingSync" {
+		t.Fatalf("phase = %q, want AwaitingSync", got.Status.Phase)
+	}
+}
+
+func TestPublisherIgnoresDeletedRecommendation(t *testing.T) {
+	_, rec, _ := publisherTestObjects(false, false)
+	r, _, _ := newPublisherTestReconciler(t)
+	if _, err := r.Reconcile(context.Background(), requestFor(rec)); err != nil {
+		t.Fatalf("Reconcile of a deleted recommendation = %v, want nil so it is not retried", err)
+	}
+}
+
+func TestRecommendationsForPolicy(t *testing.T) {
+	policy, own, _ := publisherTestObjects(false, false)
+	unlabeled := own.DeepCopy()
+	unlabeled.Name, unlabeled.Labels = "unlabeled", nil
+	other := own.DeepCopy()
+	other.Name, other.Labels = "other", map[string]string{PolicyLabel: "another-policy"}
+	r, _, _ := newPublisherTestReconciler(t, policy, own, unlabeled, other)
+
+	var names []string
+	for _, req := range r.recommendationsFor(context.Background(), policy) {
+		names = append(names, req.Name)
+	}
+	slices.Sort(names)
+	if want := []string{"api", "unlabeled"}; !slices.Equal(names, want) {
+		t.Fatalf("recommendationsFor = %v, want %v", names, want)
 	}
 }
 

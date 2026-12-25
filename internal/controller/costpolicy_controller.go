@@ -3,14 +3,16 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"regexp"
 	"time"
 
 	"github.com/shopspring/decimal"
 	appsv1 "k8s.io/api/apps/v1"
-	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -19,7 +21,19 @@ import (
 	alidadev1alpha1 "github.com/blakeridgway/alidade/api/v1alpha1"
 	"github.com/blakeridgway/alidade/internal/costclient"
 	"github.com/blakeridgway/alidade/internal/promql"
+	"github.com/blakeridgway/alidade/internal/publisher"
 	"github.com/blakeridgway/alidade/internal/report"
+)
+
+const (
+	// usageHeadroom is the margin kept above P95 usage.
+	usageHeadroom = 1.2
+
+	// Changes smaller than 10% or these amounts do not replace an existing
+	// recommendation. P95 drifts a little on every reconcile, and each new
+	// value would otherwise close the open pull request and open another.
+	cpuSlackMilli    = 5
+	memorySlackBytes = 1 << 20
 )
 
 // CostPolicyReconciler computes rightsizing recommendations from Prometheus.
@@ -93,6 +107,8 @@ func (r *CostPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 
 	window := promDuration(lookback)
+	// keep holds the workloads whose recommendation must survive this pass.
+	keep := make(map[types.NamespacedName]bool)
 	for i := range deployments.Items {
 		d := &deployments.Items[i]
 		if namespaceIgnored(d.Namespace, policy.Spec.IgnoreNamespaces) {
@@ -101,29 +117,27 @@ func (r *CostPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		if d.Spec.Replicas == nil || *d.Spec.Replicas == 0 {
 			continue
 		}
-		replicas := float64(*d.Spec.Replicas)
+		key := client.ObjectKeyFromObject(d)
 
-		cpuReq, memReq := podRequests(d)
-		if cpuReq <= 0 && memReq <= 0 {
+		var current alidadev1alpha1.ResourceAmounts
+		current.CPUMilli, current.MemoryBytes = publisher.DeploymentRequests(d)
+
+		proposed, complete, err := proposeRequests(ctx, pc, d, window, current, cpuThreshold, memThreshold)
+		if err != nil {
+			logger.Error(err, "leaving recommendation unchanged", "deployment", d.Name, "namespace", d.Namespace)
+			keep[key] = true
 			continue
 		}
-
-		cpuUsed, cpuErr := pc.Query(ctx, cpuQuery(d, window))
-		memUsed, memErr := pc.Query(ctx, memoryQuery(d, window))
-
-		// Missing data must never look like over-provisioning.
-		if cpuErr != nil {
-			cpuUsed = cpuReq * replicas
+		if !complete {
+			logger.Info("usage data is missing; keeping the current request", "deployment", d.Name, "namespace", d.Namespace)
 		}
-		if memErr != nil {
-			memUsed = memReq * replicas
-		}
-
-		cpuRatio := ratio(cpuUsed, cpuReq*replicas)
-		memRatio := ratio(memUsed, memReq*replicas)
-		if cpuRatio*100 >= float64(cpuThreshold) && memRatio*100 >= float64(memThreshold) {
+		if proposed == current {
+			// Without data there is no evidence either way, so an existing
+			// recommendation is neither refreshed nor withdrawn.
+			keep[key] = !complete
 			continue
 		}
+		keep[key] = true
 
 		rec := &alidadev1alpha1.RightsizingRecommendation{
 			ObjectMeta: metav1.ObjectMeta{
@@ -139,24 +153,22 @@ func (r *CostPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 			rec.Labels["alidade.ridgwaysystems.org/workload"] = d.Name
 			rec.Labels[PolicyLabel] = policy.Name
 
+			recommended := proposed
+			if rec.Spec.Current == current && settled(rec.Spec.Recommended, proposed) {
+				recommended = rec.Spec.Recommended
+			}
 			rec.Spec = alidadev1alpha1.RightsizingRecommendationSpec{
 				Target: alidadev1alpha1.WorkloadRef{
 					Kind: "Deployment", Namespace: d.Namespace, Name: d.Name,
 				},
-				Current: alidadev1alpha1.ResourceAmounts{
-					CPUMilli:    int64(cpuReq * 1000),
-					MemoryBytes: int64(memReq),
-				},
-				Recommended: alidadev1alpha1.ResourceAmounts{
-					CPUMilli:    int64(usedPerPod(cpuUsed, replicas) * 1.2 * 1000),
-					MemoryBytes: int64(usedPerPod(memUsed, replicas) * 1.2),
-				},
-				Confidence: "medium",
-				Window:     window,
+				Current:     current,
+				Recommended: recommended,
+				Confidence:  "medium",
+				Window:      window,
 			}
 
 			if costPerCoreMonth.Sign() > 0 {
-				saved := report.MonthlySavings(rec, costPerCoreMonth)
+				saved := report.MonthlySavings(rec, *d.Spec.Replicas, costPerCoreMonth)
 				rec.Spec.EstimatedMonthlySavings = report.FormatMoney(saved, currency)
 			} else {
 				rec.Spec.EstimatedMonthlySavings = ""
@@ -170,6 +182,10 @@ func (r *CostPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		logger.Info("reconciled recommendation", "deployment", d.Name, "namespace", d.Namespace, "operation", op)
 	}
 
+	if err := r.withdrawStale(ctx, policy.Name, keep); err != nil {
+		return ctrl.Result{}, err
+	}
+
 	policy.Status.ObservedGeneration = policy.Generation
 	policy.Status.Phase = "Reconciled"
 	if err := r.Status().Update(ctx, &policy); err != nil {
@@ -177,6 +193,27 @@ func (r *CostPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 
 	return ctrl.Result{RequeueAfter: 30 * time.Minute}, nil
+}
+
+// withdrawStale deletes the policy's recommendations that no longer apply: the
+// workload is gone, ignored, scaled to zero, or now uses what it requests. The
+// publisher's finalizer closes any open pull request.
+func (r *CostPolicyReconciler) withdrawStale(ctx context.Context, policyName string, keep map[types.NamespacedName]bool) error {
+	var recs alidadev1alpha1.RightsizingRecommendationList
+	if err := r.List(ctx, &recs, client.MatchingLabels{PolicyLabel: policyName}); err != nil {
+		return fmt.Errorf("list recommendations: %w", err)
+	}
+	for i := range recs.Items {
+		rec := &recs.Items[i]
+		if keep[client.ObjectKeyFromObject(rec)] || !rec.DeletionTimestamp.IsZero() {
+			continue
+		}
+		if err := r.Delete(ctx, rec); client.IgnoreNotFound(err) != nil {
+			return fmt.Errorf("withdraw recommendation %s/%s: %w", rec.Namespace, rec.Name, err)
+		}
+		log.FromContext(ctx).Info("withdrew recommendation that no longer applies", "recommendation", rec.Name, "namespace", rec.Namespace)
+	}
+	return nil
 }
 
 // SetupWithManager registers the reconciler.
@@ -189,41 +226,84 @@ func (r *CostPolicyReconciler) SetupWithManager(mgr ctrl.Manager) error {
 func cpuQuery(d *appsv1.Deployment, window string) string {
 	return fmt.Sprintf(
 		`quantile_over_time(0.95, sum(rate(container_cpu_usage_seconds_total{namespace=%q,container!="",pod=~%q}[5m]))[%s:5m])`,
-		d.Namespace, d.Name+"-.*", window,
+		d.Namespace, podPattern(d.Name), window,
 	)
 }
 
 func memoryQuery(d *appsv1.Deployment, window string) string {
 	return fmt.Sprintf(
 		`quantile_over_time(0.95, sum(container_memory_working_set_bytes{namespace=%q,container!="",pod=~%q})[%s:5m])`,
-		d.Namespace, d.Name+"-.*", window,
+		d.Namespace, podPattern(d.Name), window,
 	)
 }
 
-func podRequests(d *appsv1.Deployment) (cpuCores, memBytes float64) {
-	for _, c := range d.Spec.Template.Spec.Containers {
-		if q, ok := c.Resources.Requests[corev1.ResourceCPU]; ok {
-			cpuCores += q.AsApproximateFloat64()
-		}
-		if q, ok := c.Resources.Requests[corev1.ResourceMemory]; ok {
-			memBytes += q.AsApproximateFloat64()
-		}
+// podPattern matches the pods of one Deployment, which are named
+// <deployment>-<template hash>-<suffix>. Matching the Kubernetes suffix
+// alphabet keeps "api" from also counting the pods of "api-gateway".
+func podPattern(deployment string) string {
+	const (
+		suffixChar = "[bcdfghjklmnpqrstvwxz2456789]"
+		// Longer names make Kubernetes truncate the generated pod name.
+		maxExactName = 46
+	)
+	name := regexp.QuoteMeta(deployment)
+	if len(deployment) > maxExactName {
+		return name + "-.*"
 	}
-	return cpuCores, memBytes
+	return name + "-" + suffixChar + "{1,10}-" + suffixChar + "{5}"
 }
 
-func ratio(used, requested float64) float64 {
-	if requested <= 0 {
-		return 1
+// proposeRequests returns the per-pod requests to recommend for d. Missing data
+// must never look like over-provisioning: a resource without usage data keeps
+// its current request, and complete is false.
+func proposeRequests(ctx context.Context, pc *promql.Client, d *appsv1.Deployment, window string, current alidadev1alpha1.ResourceAmounts, cpuThreshold, memThreshold int32) (proposed alidadev1alpha1.ResourceAmounts, complete bool, err error) {
+	proposed, complete = current, true
+	replicas := float64(*d.Spec.Replicas)
+
+	if current.CPUMilli > 0 {
+		cores, err := pc.Query(ctx, cpuQuery(d, window))
+		switch {
+		case errors.Is(err, promql.ErrNoData):
+			complete = false
+		case err != nil:
+			return current, false, fmt.Errorf("query CPU usage: %w", err)
+		default:
+			proposed.CPUMilli = proposeRequest(current.CPUMilli, publisher.MinCPURequest(d), cores*1000/replicas, cpuThreshold)
+		}
 	}
-	return used / requested
+	if current.MemoryBytes > 0 {
+		bytes, err := pc.Query(ctx, memoryQuery(d, window))
+		switch {
+		case errors.Is(err, promql.ErrNoData):
+			complete = false
+		case err != nil:
+			return current, false, fmt.Errorf("query memory usage: %w", err)
+		default:
+			proposed.MemoryBytes = proposeRequest(current.MemoryBytes, 0, bytes/replicas, memThreshold)
+		}
+	}
+	return proposed, complete, nil
 }
 
-func usedPerPod(total, replicas float64) float64 {
-	if replicas <= 0 {
-		return total
+// proposeRequest returns the per-pod request to recommend for one resource. A
+// resource at or above the threshold is not over-requested and keeps its
+// request; a recommendation never raises one, which could exceed its limit, and
+// never goes below minimum.
+func proposeRequest(request, minimum int64, usedPerPod float64, thresholdPercent int32) int64 {
+	if usedPerPod*100 >= float64(request)*float64(thresholdPercent) {
+		return request
 	}
-	return total / replicas
+	return min(request, max(minimum, int64(usedPerPod*usageHeadroom)))
+}
+
+// settled reports whether next is close enough to prev to keep prev.
+func settled(prev, next alidadev1alpha1.ResourceAmounts) bool {
+	return withinSlack(prev.CPUMilli, next.CPUMilli, cpuSlackMilli) &&
+		withinSlack(prev.MemoryBytes, next.MemoryBytes, memorySlackBytes)
+}
+
+func withinSlack(prev, next, slack int64) bool {
+	return max(prev-next, next-prev) <= max(prev/10, slack)
 }
 
 func promDuration(d time.Duration) string {

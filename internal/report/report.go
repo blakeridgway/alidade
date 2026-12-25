@@ -54,8 +54,9 @@ func NamespaceWeights(deps []appsv1.Deployment, window time.Duration) map[string
 }
 
 // MonthlySavings estimates the monthly saving from a recommendation at the
-// supplied cost per requested core-month. Monetary math stays in decimal.
-func MonthlySavings(rec *alidadev1alpha1.RightsizingRecommendation, costPerCoreMonth decimal.Decimal) decimal.Decimal {
+// supplied cost per requested core-month. Recommendations are per pod, so the
+// saving is multiplied by replicas. Monetary math stays in decimal.
+func MonthlySavings(rec *alidadev1alpha1.RightsizingRecommendation, replicas int32, costPerCoreMonth decimal.Decimal) decimal.Decimal {
 	current := decimal.NewFromInt(rec.Spec.Current.CPUMilli).Div(decimal.NewFromInt(1000))
 	recommended := decimal.NewFromInt(rec.Spec.Recommended.CPUMilli).Div(decimal.NewFromInt(1000))
 
@@ -63,7 +64,7 @@ func MonthlySavings(rec *alidadev1alpha1.RightsizingRecommendation, costPerCoreM
 	if saved.Sign() <= 0 {
 		return decimal.Zero
 	}
-	return saved.Mul(costPerCoreMonth).Round(2)
+	return saved.Mul(decimal.NewFromInt32(replicas)).Mul(costPerCoreMonth).Round(2)
 }
 
 // FormatMoney renders a decimal with two places and an optional currency.

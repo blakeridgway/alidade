@@ -4,7 +4,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 
-use crate::normalize::CostRecord;
+use crate::normalize::{normalize_period, CostRecord};
 
 /// Load a CSV or gzipped CSV export into normalized records.
 pub fn load_export(path: &Path) -> Result<Vec<CostRecord>> {
@@ -24,7 +24,9 @@ pub fn load_export(path: &Path) -> Result<Vec<CostRecord>> {
     for row in rdr.records() {
         let row = row.context("read CSV row")?;
         out.push(CostRecord {
-            period: index.get(&row, &["UsageDate", "Date", "BillingPeriodStartDate"]),
+            period: normalize_period(
+                &index.get(&row, &["UsageDate", "Date", "BillingPeriodStartDate"]),
+            ),
             subscription_id: index.get(&row, &["SubscriptionId", "SubscriptionGuid"]),
             resource_group: index.get(&row, &["ResourceGroup", "ResourceGroupName"]),
             resource_id: index.get(&row, &["ResourceId", "InstanceId"]),

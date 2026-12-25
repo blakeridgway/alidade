@@ -116,7 +116,10 @@ if [[ "$reachable" != true ]]; then
   exit 1
 fi
 
-metric_query="count(rate(container_cpu_usage_seconds_total{namespace=\"${APP_NS}\",pod=~\"${APP_NAME}-.*\",container!=\"\"}[5m]))"
+# Same shape as the operator's query. Subquery steps are aligned to 5 minutes, so
+# this can stay empty for a few minutes after the inner rate has data, and the
+# operator makes no recommendation without data.
+metric_query="quantile_over_time(0.95, sum(rate(container_cpu_usage_seconds_total{namespace=\"${APP_NS}\",pod=~\"${APP_NAME}-.*\",container!=\"\"}[5m]))[10m:5m])"
 deadline=$((SECONDS + METRIC_WAIT))
 metrics_ready=false
 while ((SECONDS < deadline)); do

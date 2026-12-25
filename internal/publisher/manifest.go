@@ -3,12 +3,15 @@ package publisher
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"math/bits"
 	"path"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -113,7 +116,10 @@ func Resolve(ctx context.Context, client ManifestClient, root, ref string, live 
 }
 
 // Render patches the selected Deployment document with the recommendation's
-// CPU and memory targets. Only the target document is re-serialized.
+// CPU and memory targets. Existing values are replaced in place so the diff
+// shows only them; the document is re-serialized only when a request has to be
+// added. Everything outside the document is preserved byte for byte, and the
+// manifest is returned unchanged when it already has the target values.
 func Render(manifest []byte, live *appsv1.Deployment, rec *alidadev1alpha1.RightsizingRecommendation) ([]byte, error) {
 	docs, err := parseDocuments(manifest)
 	if err != nil {
@@ -124,74 +130,147 @@ func Render(manifest []byte, live *appsv1.Deployment, rec *alidadev1alpha1.Right
 	if err != nil {
 		return nil, err
 	}
-	if err := patchDeployment(&docs[index].node, live, rec); err != nil {
+	doc := &docs[index]
+	edits, err := patchDeployment(&doc.node, live, rec)
+	if err != nil {
 		return nil, err
 	}
-
-	encoded, err := yaml.Marshal(&docs[index].node)
-	if err != nil {
-		return nil, fmt.Errorf("encode manifest: %w", err)
+	if len(edits) == 0 {
+		return manifest, nil
 	}
-	docs[index].raw = string(encoded)
+
+	if raw, ok := editInPlace(doc.raw, edits); ok {
+		doc.raw = raw
+	} else if doc.raw, err = reserialize(doc); err != nil {
+		return nil, err
+	}
 	return joinDocuments(docs), nil
 }
 
+// yamlDocument is one document of a stream. Concatenating marker and raw for
+// every document reproduces the stream exactly.
 type yamlDocument struct {
-	raw  string
-	node yaml.Node
+	marker string // the "---" line that opens the document, if any
+	raw    string
+	node   yaml.Node
 }
 
 func parseDocuments(raw []byte) ([]yamlDocument, error) {
-	chunks := splitDocuments(raw)
-	docs := make([]yamlDocument, 0, len(chunks))
-	for _, chunk := range chunks {
-		if strings.TrimSpace(chunk) == "" {
+	docs := splitDocuments(raw)
+	empty := true
+	for i := range docs {
+		if strings.TrimSpace(docs[i].raw) == "" {
 			continue
 		}
-		var node yaml.Node
-		if err := yaml.Unmarshal([]byte(chunk), &node); err != nil {
+		empty = false
+		decoder := yaml.NewDecoder(strings.NewReader(docs[i].raw))
+		if err := decoder.Decode(&docs[i].node); err != nil && !errors.Is(err, io.EOF) {
 			return nil, fmt.Errorf("parse manifest: %w", err)
 		}
-		docs = append(docs, yamlDocument{raw: chunk, node: node})
+		// A second document here would be dropped when the first is rewritten.
+		if err := decoder.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
+			return nil, fmt.Errorf("parse manifest: documents must be separated by a --- line")
+		}
 	}
-	if len(docs) == 0 {
+	if empty {
 		return nil, fmt.Errorf("manifest is empty")
 	}
 	return docs, nil
 }
 
-func splitDocuments(raw []byte) []string {
-	lines := strings.SplitAfter(string(raw), "\n")
-	docs := make([]string, 0, 2)
-	var current strings.Builder
-	for _, line := range lines {
-		if strings.TrimSpace(line) == "---" {
-			docs = append(docs, current.String())
-			current.Reset()
+func splitDocuments(raw []byte) []yamlDocument {
+	docs := make([]yamlDocument, 1, 2)
+	var body strings.Builder
+	for line := range strings.Lines(string(raw)) {
+		if isDocumentMarker(line) {
+			docs[len(docs)-1].raw = body.String()
+			body.Reset()
+			docs = append(docs, yamlDocument{marker: line})
 			continue
 		}
-		current.WriteString(line)
+		body.WriteString(line)
 	}
-	docs = append(docs, current.String())
+	docs[len(docs)-1].raw = body.String()
 	return docs
+}
+
+// isDocumentMarker reports whether line is a "---" at column zero, optionally
+// followed by a comment. An indented "---" is block scalar content.
+func isDocumentMarker(line string) bool {
+	rest, ok := strings.CutPrefix(line, "---")
+	if !ok {
+		return false
+	}
+	comment := strings.TrimSpace(rest)
+	return comment == "" || (strings.HasPrefix(comment, "#") && !strings.HasPrefix(rest, "#"))
 }
 
 func joinDocuments(docs []yamlDocument) []byte {
 	var out strings.Builder
-	first := true
 	for _, doc := range docs {
-		body := strings.TrimSpace(doc.raw)
-		if body == "" {
-			continue
-		}
-		if !first {
-			out.WriteString("---\n")
-		}
-		out.WriteString(strings.TrimRight(doc.raw, "\n"))
-		out.WriteString("\n")
-		first = false
+		out.WriteString(doc.marker)
+		out.WriteString(doc.raw)
 	}
 	return []byte(out.String())
+}
+
+// scalarEdit is the replacement of one YAML scalar. A zero line means the
+// scalar is new and has no position in the source.
+type scalarEdit struct {
+	line, column int
+	style        yaml.Style
+	from, to     string
+}
+
+// editInPlace applies edits to raw. It reports false when any edit has no
+// exact source position, in which case the document must be re-serialized.
+func editInPlace(raw string, edits []scalarEdit) (string, bool) {
+	lines := slices.Collect(strings.Lines(raw))
+	// Work backwards so that earlier columns on a shared line stay valid.
+	edits = slices.Clone(edits)
+	slices.SortFunc(edits, func(a, b scalarEdit) int {
+		return cmp.Or(cmp.Compare(b.line, a.line), cmp.Compare(b.column, a.column))
+	})
+	for _, edit := range edits {
+		if edit.line < 1 || edit.line > len(lines) {
+			return "", false
+		}
+		quote := ""
+		switch edit.style {
+		case 0:
+		case yaml.DoubleQuotedStyle:
+			quote = `"`
+		case yaml.SingleQuotedStyle:
+			quote = "'"
+		default:
+			return "", false
+		}
+		line := []rune(lines[edit.line-1])
+		if edit.column < 1 || edit.column > len(line) {
+			return "", false
+		}
+		before, after := string(line[:edit.column-1]), string(line[edit.column-1:])
+		rest, ok := strings.CutPrefix(after, quote+edit.from+quote)
+		if !ok {
+			return "", false
+		}
+		lines[edit.line-1] = before + quote + edit.to + quote + rest
+	}
+	return strings.Join(lines, ""), true
+}
+
+func reserialize(doc *yamlDocument) (string, error) {
+	var out strings.Builder
+	encoder := yaml.NewEncoder(&out)
+	encoder.SetIndent(2)
+	if err := encoder.Encode(&doc.node); err != nil {
+		return "", fmt.Errorf("encode manifest: %w", err)
+	}
+	if err := encoder.Close(); err != nil {
+		return "", fmt.Errorf("encode manifest: %w", err)
+	}
+	trailing := doc.raw[len(strings.TrimRight(doc.raw, "\n")):]
+	return strings.TrimRight(out.String(), "\n") + trailing, nil
 }
 
 func selectDocument(docs []yamlDocument, target Target, allowSingleKind bool) (int, error) {
@@ -277,10 +356,11 @@ func documentIdentity(node *yaml.Node) (identity, bool) {
 	}, true
 }
 
-func patchDeployment(node *yaml.Node, live *appsv1.Deployment, rec *alidadev1alpha1.RightsizingRecommendation) error {
+// patchDeployment updates node and returns the edits it made.
+func patchDeployment(node *yaml.Node, live *appsv1.Deployment, rec *alidadev1alpha1.RightsizingRecommendation) ([]scalarEdit, error) {
 	containers := findPath(node, "spec", "template", "spec", "containers")
 	if containers == nil || containers.Kind != yaml.SequenceNode {
-		return fmt.Errorf("deployment has no spec.template.spec.containers")
+		return nil, fmt.Errorf("deployment has no spec.template.spec.containers")
 	}
 
 	liveByName := make(map[string]corev1.Container, len(live.Spec.Template.Spec.Containers))
@@ -288,13 +368,21 @@ func patchDeployment(node *yaml.Node, live *appsv1.Deployment, rec *alidadev1alp
 		liveByName[c.Name] = c
 	}
 
-	patched := 0
+	// Scale from the live totals, not rec.Spec.Current: if the workload changed
+	// since the recommendation was written, the result must still add up to the
+	// recommended total.
+	totalCPU, totalMem := DeploymentRequests(live)
+	minCPU := MinCPURequest(live)
+	cutCPU := needsCut(totalCPU, rec.Spec.Current.CPUMilli, rec.Spec.Recommended.CPUMilli)
+	cutMem := needsCut(totalMem, rec.Spec.Current.MemoryBytes, rec.Spec.Recommended.MemoryBytes)
+
+	var edits []scalarEdit
+	matched := false
 	for _, item := range containers.Content {
 		if item.Kind != yaml.MappingNode {
 			continue
 		}
-		name := mappingString(item, "name")
-		liveContainer, ok := liveByName[name]
+		liveContainer, ok := liveByName[mappingString(item, "name")]
 		if !ok {
 			continue
 		}
@@ -302,16 +390,30 @@ func patchDeployment(node *yaml.Node, live *appsv1.Deployment, rec *alidadev1alp
 		if liveCPU == 0 && liveMem == 0 {
 			continue
 		}
+		matched = true
 
-		cpu := scalePart(liveCPU, rec.Spec.Recommended.CPUMilli, rec.Spec.Current.CPUMilli)
-		mem := scalePart(liveMem, rec.Spec.Recommended.MemoryBytes, rec.Spec.Current.MemoryBytes)
-		setContainerRequests(item, cpu, mem)
-		patched++
+		// A resource the container does not request stays unset.
+		if cutCPU && liveCPU > 0 {
+			target := resource.NewMilliQuantity(cpuShare(liveCPU, rec.Spec.Recommended.CPUMilli, totalCPU, minCPU), resource.DecimalSI)
+			edit, err := setRequest(item, "cpu", target)
+			if err != nil {
+				return nil, err
+			}
+			edits = append(edits, edit...)
+		}
+		if cutMem && liveMem > 0 {
+			target := resource.NewQuantity(scalePart(liveMem, rec.Spec.Recommended.MemoryBytes, totalMem), resource.BinarySI)
+			edit, err := setRequest(item, "memory", target)
+			if err != nil {
+				return nil, err
+			}
+			edits = append(edits, edit...)
+		}
 	}
-	if patched == 0 {
-		return fmt.Errorf("no matching containers found in manifest")
+	if !matched {
+		return nil, fmt.Errorf("no matching containers found in manifest")
 	}
-	return nil
+	return edits, nil
 }
 
 func containerRequests(c corev1.Container) (cpuMilli, memBytes int64) {
@@ -324,18 +426,52 @@ func containerRequests(c corev1.Container) (cpuMilli, memBytes int64) {
 	return cpuMilli, memBytes
 }
 
-func scalePart(part, recommended, current int64) int64 {
-	if current <= 0 {
-		return part
+// cpuShare returns one container's share of the recommended CPU. Each container
+// gets its minimum first and the rest is split in proportion to what it requests
+// above that. A recommendation below the minimum total is split as it is.
+func cpuShare(part, recommended, total, minTotal int64) int64 {
+	if recommended < minTotal {
+		return scalePart(part, recommended, total)
 	}
-	return (part*recommended + current/2) / current
+	base := min(part, minCPUMilli)
+	return base + scalePart(part-base, recommended-minTotal, total-minTotal)
 }
 
-func setContainerRequests(container *yaml.Node, cpuMilli, memBytes int64) {
-	resources := ensureMapping(container, "resources")
-	requests := ensureMapping(resources, "requests")
-	setScalar(requests, "cpu", resource.NewMilliQuantity(cpuMilli, resource.DecimalSI).String())
-	setScalar(requests, "memory", resource.NewQuantity(memBytes, resource.BinarySI).String())
+// scalePart returns part's share of recommended, where part is one container's
+// contribution to total. It rounds down so the shares never exceed recommended,
+// and uses a 128-bit product because multiplying two byte counts overflows
+// int64 from about 3Gi.
+func scalePart(part, recommended, total int64) int64 {
+	if part <= 0 || part > total || recommended < 0 {
+		return part
+	}
+	hi, lo := bits.Mul64(uint64(part), uint64(recommended))
+	share, _ := bits.Div64(hi, lo, uint64(total))
+	return int64(share)
+}
+
+// setRequest sets one resource request on a container. It returns no edit when
+// the manifest already has an equal quantity.
+func setRequest(container *yaml.Node, name string, target *resource.Quantity) ([]scalarEdit, error) {
+	resources, err := ensureMapping(container, "resources")
+	if err != nil {
+		return nil, err
+	}
+	requests, err := ensureMapping(resources, "requests")
+	if err != nil {
+		return nil, err
+	}
+
+	edit := scalarEdit{to: target.String()}
+	if existing := mappingValue(requests, name); existing != nil && existing.Kind == yaml.ScalarNode {
+		if q, err := resource.ParseQuantity(existing.Value); err == nil && q.Cmp(*target) == 0 {
+			return nil, nil
+		}
+		edit.line, edit.column = existing.Line, existing.Column
+		edit.style, edit.from = existing.Style, existing.Value
+	}
+	setScalar(requests, name, edit.to)
+	return []scalarEdit{edit}, nil
 }
 
 func findPath(node *yaml.Node, keys ...string) *yaml.Node {
@@ -372,18 +508,24 @@ func mappingString(node *yaml.Node, key string) string {
 	return value.Value
 }
 
-func ensureMapping(node *yaml.Node, key string) *yaml.Node {
-	if existing := mappingValue(node, key); existing != nil {
-		if existing.Kind != yaml.MappingNode {
-			existing.Kind = yaml.MappingNode
-			existing.Tag = "!!map"
-			existing.Content = nil
-		}
-		return existing
+// ensureMapping returns the mapping stored under key, creating it when it is
+// absent or null. Anything else, such as an alias, is an error: replacing it
+// would discard settings the manifest shares with other containers.
+func ensureMapping(node *yaml.Node, key string) (*yaml.Node, error) {
+	existing := mappingValue(node, key)
+	switch {
+	case existing == nil:
+		value := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		node.Content = append(node.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, value)
+		return value, nil
+	case existing.Kind == yaml.MappingNode:
+		return existing, nil
+	case existing.Kind == yaml.ScalarNode && existing.Tag == "!!null":
+		existing.Kind, existing.Tag, existing.Value, existing.Style = yaml.MappingNode, "!!map", "", 0
+		return existing, nil
+	default:
+		return nil, fmt.Errorf("line %d: %s is not a plain mapping and cannot be patched", existing.Line, key)
 	}
-	value := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-	node.Content = append(node.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, value)
-	return value
 }
 
 func setScalar(node *yaml.Node, key, value string) {

@@ -37,6 +37,25 @@ func TestSummarizeFiltersAndAggregates(t *testing.T) {
 	}
 }
 
+func TestSummarizeUnderstandsAzureDateFormats(t *testing.T) {
+	for _, periods := range [][2]string{
+		{"2026-11-01", "2026-11-30"},
+		{"2026-11-01T00:00:00Z", "2026-11-30T00:00:00Z"},
+		{"2026-11-01 00:00:00", "2026-11-30 00:00:00"},
+		{"20261101", "20261130"},
+		{"11/01/2026", "11/30/2026"},
+		{"11/1/2026", "11/30/2026"},
+	} {
+		got := Summarize([]Record{
+			{Period: periods[0], ResourceGroup: "MC_rg_aks", Cost: "100"},
+			{Period: periods[1], ResourceGroup: "MC_rg_aks", Cost: "200"},
+		})
+		if want := decimal.RequireFromString("300"); got.Days != 30 || !got.MonthlyTotal().Equal(want) {
+			t.Errorf("%v: days = %d, monthly = %s, want 30 and %s", periods, got.Days, got.MonthlyTotal(), want)
+		}
+	}
+}
+
 func TestSummarizeEmptyGoesToZero(t *testing.T) {
 	got := Summarize(nil)
 	if !got.Total.IsZero() {

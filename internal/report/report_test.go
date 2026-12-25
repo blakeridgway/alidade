@@ -67,11 +67,14 @@ func TestMonthlySavings(t *testing.T) {
 		},
 	}
 
-	got := MonthlySavings(rec, decimal.RequireFromString("10"))
+	got := MonthlySavings(rec, 1, decimal.RequireFromString("10"))
 	if want := decimal.RequireFromString("15"); !got.Equal(want) {
 		t.Fatalf("MonthlySavings = %s, want %s", got, want)
 	}
-	if got := MonthlySavings(rec, decimal.Zero); !got.IsZero() {
+	if got, want := MonthlySavings(rec, 4, decimal.RequireFromString("10")), decimal.RequireFromString("60"); !got.Equal(want) {
+		t.Fatalf("MonthlySavings with 4 replicas = %s, want %s", got, want)
+	}
+	if got := MonthlySavings(rec, 1, decimal.Zero); !got.IsZero() {
 		t.Fatalf("MonthlySavings with zero rate = %s, want 0", got)
 	}
 }

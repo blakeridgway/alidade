@@ -214,6 +214,55 @@ func TestPublishClosesStaleOpenPR(t *testing.T) {
 	}
 }
 
+func TestPublishSkipsWhenBaseBranchHasTheChange(t *testing.T) {
+	client, opts := newPublishFixture()
+	plan, err := BuildPlan(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("BuildPlan: %v", err)
+	}
+	// The pull request was merged, but the live workload has not synced yet.
+	client.file.Content = plan.Content
+	client.open = []forgejo.PullRequest{{
+		Number: 5,
+		Body:   "<!-- " + recommendationMarker(opts.Recommendation) + ";hash=000000000000 -->",
+	}}
+
+	got, err := Publish(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	if !got.UpToDate || client.branchName != "" || client.put || client.prHead != "" {
+		t.Fatalf("published an empty change: result=%+v client=%+v", got, client)
+	}
+	if len(client.closed) != 1 || client.closed[0] != 5 {
+		t.Fatalf("closed = %v, want [5]", client.closed)
+	}
+}
+
+func TestSameRecommendation(t *testing.T) {
+	rec := testRecommendation() // Deployment/prod/api
+	const gatewayBranch = "alidade/rightsize-prod-api-gateway-abc123def456"
+	tests := []struct {
+		name string
+		pr   forgejo.PullRequest
+		want bool
+	}{
+		{name: "own marker", pr: forgejo.PullRequest{Head: "renamed", Body: "alidade:recommendation=Deployment/prod/api;hash=x"}, want: true},
+		{name: "own branch, marker removed", pr: forgejo.PullRequest{Head: "alidade/rightsize-prod-api-abc123def456"}, want: true},
+		{name: "longer name", pr: forgejo.PullRequest{Head: gatewayBranch, Body: "alidade:recommendation=Deployment/prod/api-gateway;hash=x"}},
+		{name: "longer name, marker removed", pr: forgejo.PullRequest{Head: gatewayBranch}},
+		{name: "own branch, marker of another workload", pr: forgejo.PullRequest{Head: "alidade/rightsize-prod-api-abc123def456", Body: "alidade:recommendation=Deployment/other/web;hash=x"}},
+		{name: "unrelated", pr: forgejo.PullRequest{Head: "feature/api"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := sameRecommendation(tt.pr, rec); got != tt.want {
+				t.Fatalf("sameRecommendation(%+v) = %v, want %v", tt.pr, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestCloseForRecommendation(t *testing.T) {
 	rec := testRecommendation()
 	client := &fakePublishClient{open: []forgejo.PullRequest{
@@ -241,6 +290,24 @@ func TestSatisfied(t *testing.T) {
 	live.Spec.Template.Spec.Containers[0].Resources.Requests[corev1.ResourceMemory] = resource.MustParse("128Mi")
 	if !Satisfied(live, rec) {
 		t.Fatal("100m/128Mi should satisfy a 120m/256Mi recommendation")
+	}
+
+	// Memory has no proposed change, so its live value is irrelevant.
+	rec.Spec.Recommended.MemoryBytes = rec.Spec.Current.MemoryBytes
+	live.Spec.Template.Spec.Containers[0].Resources.Requests[corev1.ResourceMemory] = resource.MustParse("1Gi")
+	if !Satisfied(live, rec) {
+		t.Fatal("a resource without a proposed change should not block satisfaction")
+	}
+}
+
+func TestTitleNamesOnlyChangedResources(t *testing.T) {
+	rec := testRecommendation()
+	if got, want := Title(rec), "rightsize: prod/api CPU 500m -> 120m, memory 512Mi -> 256Mi"; got != want {
+		t.Errorf("Title = %q, want %q", got, want)
+	}
+	rec.Spec.Recommended.CPUMilli = rec.Spec.Current.CPUMilli
+	if got, want := Title(rec), "rightsize: prod/api memory 512Mi -> 256Mi"; got != want {
+		t.Errorf("Title = %q, want %q", got, want)
 	}
 }
 

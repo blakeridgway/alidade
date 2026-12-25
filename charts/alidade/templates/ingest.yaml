@@ -53,7 +53,7 @@ spec:
               mountPath: /tmp
             {{- if .Values.ingest.export.secretName }}
             - name: export
-              mountPath: /data
+              mountPath: {{ dir .Values.ingest.export.mountPath }}
               readOnly: true
             {{- end }}
           livenessProbe:

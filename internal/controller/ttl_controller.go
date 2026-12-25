@@ -5,6 +5,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -32,6 +33,9 @@ func (r *TTLReaperReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	if err := r.Get(ctx, req.NamespacedName, &ns); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
+	if !ns.DeletionTimestamp.IsZero() {
+		return ctrl.Result{}, nil
+	}
 
 	result, err := ttl.Evaluate(&ns, time.Now(), r.WarningLead)
 	if err != nil {
@@ -52,13 +56,20 @@ func (r *TTLReaperReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 			return ctrl.Result{}, nil
 		}
 
+		// The decision came from a cached read. Delete only that exact version,
+		// so a TTL extended in the meantime is honored.
+		err := r.Delete(ctx, &ns, client.Preconditions{UID: &ns.UID, ResourceVersion: &ns.ResourceVersion})
+		if apierrors.IsConflict(err) {
+			logger.Info("namespace changed before it could be reaped; evaluating again", "namespace", ns.Name)
+			return ctrl.Result{RequeueAfter: time.Second}, nil
+		}
+		if err != nil {
+			return ctrl.Result{}, client.IgnoreNotFound(err)
+		}
 		if r.Recorder != nil {
 			r.Recorder.Eventf(&ns, corev1.EventTypeNormal, "Reaped", "deleting namespace expired at %s", result.Expiry.Format(time.RFC3339))
 		}
-		logger.Info("reaping namespace", "namespace", ns.Name, "expiredAt", result.Expiry)
-		if err := r.Delete(ctx, &ns); err != nil {
-			return ctrl.Result{}, client.IgnoreNotFound(err)
-		}
+		logger.Info("reaped namespace", "namespace", ns.Name, "expiredAt", result.Expiry)
 		return ctrl.Result{}, nil
 
 	case ttl.Warn:
