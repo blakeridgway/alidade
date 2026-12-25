@@ -279,11 +279,13 @@ Expected:
 
 ```text
 NAME   WORKLOAD   CURRENT CPU   RECOMMENDED CPU   PHASE
-idle   idle       500           0
+idle   idle       500           10
 ```
 
-The `PHASE` column is empty because no GitOps target is configured. `RECOMMENDED CPU` is `0` because the pause container uses essentially no
-CPU. The memory recommendation will be a small value well below 128Mi.
+The `PHASE` column is empty because no GitOps target is configured.
+`RECOMMENDED CPU` is `10`, the minimum, because the pause container uses
+essentially no CPU. The memory recommendation will be a small value well below
+128Mi.
 
 Inspect the full object:
 
@@ -303,7 +305,7 @@ spec:
     cpuMilli: 500
     memoryBytes: 134217728
   recommended:
-    cpuMilli: 0
+    cpuMilli: 10
     memoryBytes: 1258291
   confidence: medium
   window: 600s
@@ -341,7 +343,7 @@ running, stop it first.
 - The Helm chart installs the operator with the expected RBAC.
 - The operator lists the workload, queries Prometheus, and creates a
   `RightsizingRecommendation`.
-- The recommendation proposes reducing a 500m request to 0m for an idle
+- The recommendation proposes reducing a 500m request to 10m for an idle
   container.
 
 Cost reporting and monthly savings need the ingest service and Azure exports;

@@ -268,7 +268,7 @@ func proposeRequests(ctx context.Context, pc *promql.Client, d *appsv1.Deploymen
 		case err != nil:
 			return current, false, fmt.Errorf("query CPU usage: %w", err)
 		default:
-			proposed.CPUMilli = proposeRequest(current.CPUMilli, cores*1000/replicas, cpuThreshold)
+			proposed.CPUMilli = proposeRequest(current.CPUMilli, publisher.MinCPURequest(d), cores*1000/replicas, cpuThreshold)
 		}
 	}
 	if current.MemoryBytes > 0 {
@@ -279,7 +279,7 @@ func proposeRequests(ctx context.Context, pc *promql.Client, d *appsv1.Deploymen
 		case err != nil:
 			return current, false, fmt.Errorf("query memory usage: %w", err)
 		default:
-			proposed.MemoryBytes = proposeRequest(current.MemoryBytes, bytes/replicas, memThreshold)
+			proposed.MemoryBytes = proposeRequest(current.MemoryBytes, 0, bytes/replicas, memThreshold)
 		}
 	}
 	return proposed, complete, nil
@@ -287,12 +287,13 @@ func proposeRequests(ctx context.Context, pc *promql.Client, d *appsv1.Deploymen
 
 // proposeRequest returns the per-pod request to recommend for one resource. A
 // resource at or above the threshold is not over-requested and keeps its
-// request; a recommendation never raises one, which could exceed its limit.
-func proposeRequest(request int64, usedPerPod float64, thresholdPercent int32) int64 {
+// request; a recommendation never raises one, which could exceed its limit, and
+// never goes below minimum.
+func proposeRequest(request, minimum int64, usedPerPod float64, thresholdPercent int32) int64 {
 	if usedPerPod*100 >= float64(request)*float64(thresholdPercent) {
 		return request
 	}
-	return min(request, int64(usedPerPod*usageHeadroom))
+	return min(request, max(minimum, int64(usedPerPod*usageHeadroom)))
 }
 
 // settled reports whether next is close enough to prev to keep prev.

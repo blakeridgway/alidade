@@ -372,6 +372,7 @@ func patchDeployment(node *yaml.Node, live *appsv1.Deployment, rec *alidadev1alp
 	// since the recommendation was written, the result must still add up to the
 	// recommended total.
 	totalCPU, totalMem := DeploymentRequests(live)
+	minCPU := MinCPURequest(live)
 	cutCPU := needsCut(totalCPU, rec.Spec.Current.CPUMilli, rec.Spec.Recommended.CPUMilli)
 	cutMem := needsCut(totalMem, rec.Spec.Current.MemoryBytes, rec.Spec.Recommended.MemoryBytes)
 
@@ -393,7 +394,7 @@ func patchDeployment(node *yaml.Node, live *appsv1.Deployment, rec *alidadev1alp
 
 		// A resource the container does not request stays unset.
 		if cutCPU && liveCPU > 0 {
-			target := resource.NewMilliQuantity(scalePart(liveCPU, rec.Spec.Recommended.CPUMilli, totalCPU), resource.DecimalSI)
+			target := resource.NewMilliQuantity(cpuShare(liveCPU, rec.Spec.Recommended.CPUMilli, totalCPU, minCPU), resource.DecimalSI)
 			edit, err := setRequest(item, "cpu", target)
 			if err != nil {
 				return nil, err
@@ -423,6 +424,17 @@ func containerRequests(c corev1.Container) (cpuMilli, memBytes int64) {
 		memBytes = q.Value()
 	}
 	return cpuMilli, memBytes
+}
+
+// cpuShare returns one container's share of the recommended CPU. Each container
+// gets its minimum first and the rest is split in proportion to what it requests
+// above that. A recommendation below the minimum total is split as it is.
+func cpuShare(part, recommended, total, minTotal int64) int64 {
+	if recommended < minTotal {
+		return scalePart(part, recommended, total)
+	}
+	base := min(part, minCPUMilli)
+	return base + scalePart(part-base, recommended-minTotal, total-minTotal)
 }
 
 // scalePart returns part's share of recommended, where part is one container's

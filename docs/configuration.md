@@ -109,6 +109,8 @@ deleted. If the base branch already has the recommended values, the phase is
   request rather than recommending a cut.
 - CPU and memory are judged separately. A resource at or above its threshold
   keeps its current request, and a recommendation never raises a request.
+- A recommendation leaves at least 10m CPU for each container that requests CPU,
+  even when the workload is idle. A container already below 10m is left alone.
 - Once a recommendation exists, changes under 10% (or 5m CPU and 1Mi memory) do
   not replace it, so normal drift in P95 usage does not reopen pull requests.
 - A recommendation is deleted, and its open PR closed, when the workload's usage

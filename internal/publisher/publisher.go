@@ -20,6 +20,10 @@ const (
 	// markerPrefix starts the PR body comment that identifies a workload.
 	markerPrefix   = "alidade:recommendation="
 	contentHashLen = 12
+
+	// minCPUMilli is the smallest CPU request proposed for a container, so that
+	// an idle workload is still guaranteed some CPU when it wakes up.
+	minCPUMilli = 10
 )
 
 // Client is the Forgejo surface needed to publish and clean up recommendations.
@@ -208,6 +212,18 @@ func DeploymentRequests(live *appsv1.Deployment) (cpuMilli, memBytes int64) {
 		}
 	}
 	return cpuMilli, memBytes
+}
+
+// MinCPURequest returns the lowest CPU total to recommend for a deployment:
+// minCPUMilli for each container that requests CPU, or the container's current
+// request where that is already lower.
+func MinCPURequest(live *appsv1.Deployment) int64 {
+	var total int64
+	for _, c := range live.Spec.Template.Spec.Containers {
+		cpu, _ := containerRequests(c)
+		total += min(cpu, minCPUMilli)
+	}
+	return total
 }
 
 // ContentHash returns a short stable hash for a rendered manifest.

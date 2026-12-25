@@ -231,15 +231,60 @@ spec:
 		t.Fatalf("Render: %v", err)
 	}
 	output := string(got)
-	// 100m splits 2:1, rounded down so the total never exceeds it. 8Gi x 4Gi
-	// overflows int64. The proxy requests no memory and must not gain any.
-	for _, want := range []string{"cpu: 66m", "cpu: 33m", "memory: 4Gi"} {
+	// Each container gets 10m and the other 80m splits 190:90, rounded down so
+	// the total never exceeds 100m. 8Gi x 4Gi overflows int64. The proxy requests
+	// no memory and must not gain any.
+	for _, want := range []string{"cpu: 64m", "cpu: 35m", "memory: 4Gi"} {
 		if !strings.Contains(output, want) {
 			t.Errorf("output missing %q:\n%s", want, output)
 		}
 	}
 	if n := strings.Count(output, "memory:"); n != 1 {
 		t.Errorf("found %d memory requests, want 1:\n%s", n, output)
+	}
+}
+
+func TestCPUShareKeepsMinimum(t *testing.T) {
+	tests := []struct {
+		name        string
+		live        []int64 // CPU request of each container, in millicores
+		recommended int64   // 0 means the lowest total the operator recommends
+		wantMin     int64
+		want        []int64
+	}{
+		{name: "idle single container", live: []int64{500}, wantMin: 10, want: []int64{10}},
+		{name: "idle app with small sidecar", live: []int64{500, 10}, wantMin: 20, want: []int64{10, 10}},
+		{name: "busy app with small sidecar", live: []int64{1000, 10}, recommended: 360, wantMin: 20, want: []int64{350, 10}},
+		{name: "request already below the minimum", live: []int64{500, 4, 0}, wantMin: 14, want: []int64{10, 4, 0}},
+		{name: "every request below the minimum", live: []int64{5}, wantMin: 5, want: []int64{5}},
+		{name: "recommendation below the minimum", live: []int64{300, 100}, recommended: 8, wantMin: 20, want: []int64{6, 2}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			live := testLiveDeployment()
+			live.Spec.Template.Spec.Containers = nil
+			for _, milli := range tt.live {
+				live.Spec.Template.Spec.Containers = append(live.Spec.Template.Spec.Containers, corev1.Container{
+					Resources: corev1.ResourceRequirements{Requests: corev1.ResourceList{
+						corev1.ResourceCPU: *resource.NewMilliQuantity(milli, resource.DecimalSI),
+					}},
+				})
+			}
+			total, _ := DeploymentRequests(live)
+			minTotal := MinCPURequest(live)
+			if minTotal != tt.wantMin {
+				t.Fatalf("MinCPURequest = %d, want %d", minTotal, tt.wantMin)
+			}
+			recommended := tt.recommended
+			if recommended == 0 {
+				recommended = minTotal
+			}
+			for i, milli := range tt.live {
+				if got := cpuShare(milli, recommended, total, minTotal); got != tt.want[i] {
+					t.Errorf("container %d: cpuShare = %d, want %d", i, got, tt.want[i])
+				}
+			}
+		})
 	}
 }
 

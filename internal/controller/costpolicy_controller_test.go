@@ -140,6 +140,10 @@ func TestReconcileRecommendations(t *testing.T) {
 			name: "both over-requested", cpu: "0.2", memory: bytesOf(200 * mi),
 			want: &alidadev1alpha1.ResourceAmounts{CPUMilli: 120, MemoryBytes: 120 * mi},
 		},
+		{
+			name: "idle workload keeps the minimum CPU", cpu: "0", memory: bytesOf(200 * mi),
+			want: &alidadev1alpha1.ResourceAmounts{CPUMilli: 10, MemoryBytes: 120 * mi},
+		},
 		{name: "both well used", cpu: "0.8", memory: bytesOf(900 * mi)},
 		{
 			// 1.2 x usage would be 540Mi, above the request and likely the limit.

@@ -53,6 +53,8 @@ All notable changes to Alidade are documented here. The format follows
 
 ### Changed
 
+- Recommendations leave at least 10m CPU for each container that requests CPU.
+  Idle workloads were previously recommended a request of 0.
 - CRD groups, annotations, and labels now use `alidade.ridgwaysystems.org`.
 - Commit signing is encouraged for contributors and required for releases; DCO
   sign-off is required for pull-request commits.
