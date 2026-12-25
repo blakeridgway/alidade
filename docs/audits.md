@@ -27,7 +27,7 @@ cargo install cargo-audit --version 0.23.0 --locked
 ```
 
 `govulncheck` uses the active Go toolchain. CI installs the version declared in
-`go.mod` (currently 1.26.12), which includes the standard-library fixes for
+`go.mod` (currently 1.27.5), which includes the standard-library fixes for
 these advisories. If your local Go is newer but predates a fix (for example
 1.27.4 before 1.27.5), run the scan with a patched toolchain:
 
@@ -100,6 +100,6 @@ default; review them and fix the lockfile when practical.
 
 ## Current pins
 
-- Go 1.26.12 (CI reads `go.mod` via `actions/setup-go`)
+- Go 1.27.5 (CI reads `go.mod` via `actions/setup-go`)
 - `govulncheck` v1.10.0
 - `cargo-audit` 0.23.0

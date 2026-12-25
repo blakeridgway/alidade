@@ -56,9 +56,12 @@ All notable changes to Alidade are documented here. The format follows
 - CRD groups, annotations, and labels now use `alidade.ridgwaysystems.org`.
 - Commit signing is encouraged for contributors and required for releases; DCO
   sign-off is required for pull-request commits.
-- Go module now requires Go 1.26.12 and `golang.org/x/net` v0.64.0, addressing
-  GO-2026-7037, GO-2026-7039, GO-2026-7049, GO-2026-7051, and GO-2026-7052
-  reported by govulncheck. Container builds pin `golang:1.27.5`.
+- Go module now requires Go 1.27.5, `golang.org/x/net` is v0.64.0, and
+  Kubernetes dependencies are v0.38.0 with controller-runtime pinned to the
+  k8s 0.38-compatible commit. Go 1.27.5 and x/net address GO-2026-7037,
+  GO-2026-7039, GO-2026-7049, GO-2026-7051, GO-2026-7052, and the other
+  standard-library advisories reported by govulncheck. Container builds pin
+  `golang:1.27.5`.
 - Ingest container builds pin `rust:1.100-bookworm` and use `Cargo.lock` with
   `--locked`.
 - Containers run as non-root with read-only root filesystems, dropped
