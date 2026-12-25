@@ -1,6 +1,7 @@
 package publisher
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,6 +14,12 @@ import (
 
 	alidadev1alpha1 "github.com/blakeridgway/alidade/api/v1alpha1"
 	"github.com/blakeridgway/alidade/internal/forgejo"
+)
+
+const (
+	// markerPrefix starts the PR body comment that identifies a workload.
+	markerPrefix   = "alidade:recommendation="
+	contentHashLen = 12
 )
 
 // Client is the Forgejo surface needed to publish and clean up recommendations.
@@ -43,7 +50,8 @@ type Plan struct {
 	Manifest Manifest
 }
 
-// Result describes a published or already-open pull request.
+// Result describes a published or already-open pull request. UpToDate means the
+// base branch already has the recommended values, so no pull request is needed.
 type Result struct {
 	Branch   string
 	Hash     string
@@ -51,6 +59,7 @@ type Result struct {
 	Number   int
 	URL      string
 	Existing bool
+	UpToDate bool
 }
 
 // BuildPlan resolves the owning manifest and renders the patched deployment.
@@ -88,11 +97,17 @@ func BuildPlan(ctx context.Context, opts Options) (Plan, error) {
 
 // Publish creates a branch, commits the rendered manifest, and opens a PR.
 // Equivalent open PRs are reused and stale PRs for the same workload are
-// closed.
+// closed. Nothing is opened when the base branch already has the change.
 func Publish(ctx context.Context, opts Options) (Result, error) {
 	plan, err := BuildPlan(ctx, opts)
 	if err != nil {
 		return Result{}, err
+	}
+	if bytes.Equal(plan.Content, plan.Manifest.Content) {
+		if _, err := CloseForRecommendation(ctx, opts.Client, opts.Recommendation); err != nil {
+			return Result{}, err
+		}
+		return Result{Path: plan.Path, UpToDate: true}, nil
 	}
 
 	open, err := opts.Client.ListOpenPullRequests(ctx)
@@ -168,12 +183,15 @@ func Satisfied(live *appsv1.Deployment, rec *alidadev1alpha1.RightsizingRecommen
 	if live == nil || rec == nil {
 		return false
 	}
-	if rec.Spec.Current.CPUMilli == rec.Spec.Recommended.CPUMilli &&
-		rec.Spec.Current.MemoryBytes == rec.Spec.Recommended.MemoryBytes {
-		return true
-	}
 	cpu, mem := DeploymentRequests(live)
-	return cpu <= rec.Spec.Recommended.CPUMilli && mem <= rec.Spec.Recommended.MemoryBytes
+	return !needsCut(cpu, rec.Spec.Current.CPUMilli, rec.Spec.Recommended.CPUMilli) &&
+		!needsCut(mem, rec.Spec.Current.MemoryBytes, rec.Spec.Recommended.MemoryBytes)
+}
+
+// needsCut reports whether a live request still exceeds a proposed reduction. A
+// resource whose current and recommended values match has no proposed change.
+func needsCut(live, current, recommended int64) bool {
+	return recommended != current && live > recommended
 }
 
 // DeploymentRequests totals the container requests in a deployment.
@@ -195,7 +213,7 @@ func DeploymentRequests(live *appsv1.Deployment) (cpuMilli, memBytes int64) {
 // ContentHash returns a short stable hash for a rendered manifest.
 func ContentHash(content []byte) string {
 	sum := sha256.Sum256(content)
-	return hex.EncodeToString(sum[:])[:12]
+	return hex.EncodeToString(sum[:])[:contentHashLen]
 }
 
 // BranchName returns a stable branch name for a recommendation and content.
@@ -212,14 +230,17 @@ func CommitMessage(rec *alidadev1alpha1.RightsizingRecommendation) string {
 	return fmt.Sprintf("rightsize: %s/%s resource requests", rec.Spec.Target.Namespace, rec.Spec.Target.Name)
 }
 
-// Title is the pull-request title.
+// Title is the pull-request title. It names only the resources that change.
 func Title(rec *alidadev1alpha1.RightsizingRecommendation) string {
-	return fmt.Sprintf("rightsize: %s/%s CPU %s -> %s",
-		rec.Spec.Target.Namespace,
-		rec.Spec.Target.Name,
-		formatCPU(rec.Spec.Current.CPUMilli),
-		formatCPU(rec.Spec.Recommended.CPUMilli),
-	)
+	current, recommended := rec.Spec.Current, rec.Spec.Recommended
+	var changes []string
+	if current.CPUMilli != recommended.CPUMilli {
+		changes = append(changes, fmt.Sprintf("CPU %s -> %s", formatCPU(current.CPUMilli), formatCPU(recommended.CPUMilli)))
+	}
+	if current.MemoryBytes != recommended.MemoryBytes {
+		changes = append(changes, fmt.Sprintf("memory %s -> %s", formatMemory(current.MemoryBytes), formatMemory(recommended.MemoryBytes)))
+	}
+	return fmt.Sprintf("rightsize: %s/%s %s", rec.Spec.Target.Namespace, rec.Spec.Target.Name, strings.Join(changes, ", "))
 }
 
 // Body describes the recommendation and the file that was patched.
@@ -261,14 +282,21 @@ func classifyPullRequests(open []forgejo.PullRequest, rec *alidadev1alpha1.Right
 }
 
 func sameRecommendation(pr forgejo.PullRequest, rec *alidadev1alpha1.RightsizingRecommendation) bool {
-	if strings.Contains(pr.Body, recommendationMarker(rec)+";") {
-		return true
+	if strings.Contains(pr.Body, markerPrefix) {
+		return strings.Contains(pr.Body, recommendationMarker(rec)+";")
 	}
-	return strings.HasPrefix(pr.Head, branchPrefix(rec))
+	// Someone edited the marker out. A bare prefix match is not enough: the
+	// prefix for "api" also starts the branches of "api-gateway".
+	hash, ok := strings.CutPrefix(pr.Head, branchPrefix(rec))
+	return ok && isContentHash(hash)
+}
+
+func isContentHash(s string) bool {
+	return len(s) == contentHashLen && strings.Trim(s, "0123456789abcdef") == ""
 }
 
 func recommendationMarker(rec *alidadev1alpha1.RightsizingRecommendation) string {
-	return fmt.Sprintf("alidade:recommendation=%s/%s/%s",
+	return fmt.Sprintf("%s%s/%s/%s", markerPrefix,
 		rec.Spec.Target.Kind, rec.Spec.Target.Namespace, rec.Spec.Target.Name)
 }
 
@@ -280,12 +308,11 @@ func branchPrefix(rec *alidadev1alpha1.RightsizingRecommendation) string {
 }
 
 func hashFromBody(body string) string {
-	marker := "alidade:recommendation="
-	i := strings.Index(body, marker)
+	i := strings.Index(body, markerPrefix)
 	if i < 0 {
 		return ""
 	}
-	rest := body[i+len(marker):]
+	rest := body[i+len(markerPrefix):]
 	j := strings.Index(rest, ";hash=")
 	if j < 0 {
 		return ""

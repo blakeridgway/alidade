@@ -35,8 +35,9 @@ allocated shares always sum exactly to the invoice total.
 - When `CostPolicy.spec.ingestEndpoint` is set, the operator derives
   `cost-per-core-month = monthly cluster cost / total requested cores` and
   fills `RightsizingRecommendation.spec.estimatedMonthlySavings` from the
-  current-versus-recommended CPU delta.
-- The ingest assumes daily export rows. `Summary.Days` is the span of `period`
+  current-versus-recommended CPU delta, multiplied by the replica count.
+- The ingest normalizes `MM/DD/YYYY`, `YYYYMMDD`, and ISO 8601 dates to
+  `YYYY-MM-DD` and assumes daily export rows. `Summary.Days` is the span of `period`
   values, and the monthly total scales the export total by `30 / days`. A
   monthly-summary export needs a normalization pass before it is used this way.
 

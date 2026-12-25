@@ -53,6 +53,7 @@ spec:
                 fieldRef:
                   fieldPath: metadata.namespace
           args:
+            - --leader-elect
             - --metrics-bind-address=:8080
             - --health-probe-bind-address=:8081
           ports:

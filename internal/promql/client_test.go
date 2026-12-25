@@ -20,7 +20,8 @@ func TestQuery(t *testing.T) {
 		err    string
 	}{
 		{name: "success", status: http.StatusOK, body: success, want: 42.5},
-		{name: "empty result", status: http.StatusOK, body: `{"status":"success","data":{"resultType":"vector","result":[]}}`},
+		{name: "empty result", status: http.StatusOK, body: `{"status":"success","data":{"resultType":"vector","result":[]}}`, err: ErrNoData.Error()},
+		{name: "NaN sample", status: http.StatusOK, body: `{"status":"success","data":{"resultType":"vector","result":[{"value":[1700000000,"NaN"]}]}}`, err: ErrNoData.Error()},
 		{name: "malformed JSON", status: http.StatusOK, body: `{"status":!}`, err: "invalid character"},
 		{name: "non-200 response", status: http.StatusServiceUnavailable, body: success, err: "503 Service Unavailable"},
 	}

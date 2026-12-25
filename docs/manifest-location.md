@@ -111,8 +111,11 @@ The publisher edits only the selected document:
 - split the stream at document markers (`---` at column zero), which cannot
   appear inside an indented block scalar;
 - parse each chunk independently;
-- edit the target document with a YAML node API so comments and key order in
-  that document survive;
+- replace existing `cpu` and `memory` values in place, so formatting, comments,
+  and key order survive; re-serialize the target document only when a request
+  has to be added;
+- refuse to patch `resources` or `requests` when it is a YAML alias, because the
+  shared settings would be lost;
 - rejoin using the original separators, leaving every other document
   byte-for-byte unchanged.
 
@@ -130,7 +133,8 @@ object may not exist as a file.
 - **Overlay patch:** point the annotation at the patch file. The patch must
   contain `apiVersion`, `kind`, and `metadata.name`; `metadata.namespace` is
   optional. The publisher adds or updates `resources` in that patch, keeping
-  the change scoped to one overlay. The patch can set the annotation itself,
+  the change scoped to one overlay. It only sets requests that the live
+  container already has. The patch can set the annotation itself,
   which is how per-overlay paths work when the base is shared:
 
   ```yaml

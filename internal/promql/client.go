@@ -4,13 +4,19 @@ package promql
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 )
+
+// ErrNoData means the query succeeded but returned no usable sample. It is an
+// error so that callers cannot mistake missing data for zero usage.
+var ErrNoData = errors.New("prometheus returned no data")
 
 // Client queries a Prometheus-compatible HTTP API.
 type Client struct {
@@ -38,7 +44,7 @@ type queryResponse struct {
 }
 
 // Query evaluates an instant query and returns the first scalar result.
-// An empty result set is reported as 0, nil.
+// An empty result set or a non-finite sample is reported as ErrNoData.
 func (c *Client) Query(ctx context.Context, query string) (float64, error) {
 	if c.base == "" {
 		return 0, fmt.Errorf("prometheus URL is empty")
@@ -75,12 +81,19 @@ func (c *Client) Query(ctx context.Context, query string) (float64, error) {
 		return 0, fmt.Errorf("prometheus status %q", out.Status)
 	}
 	if len(out.Data.Result) == 0 {
-		return 0, nil
+		return 0, ErrNoData
 	}
 
 	raw, ok := out.Data.Result[0].Value[1].(string)
 	if !ok {
 		return 0, fmt.Errorf("unexpected value type %T", out.Data.Result[0].Value[1])
 	}
-	return strconv.ParseFloat(raw, 64)
+	value, err := strconv.ParseFloat(raw, 64)
+	if err != nil {
+		return 0, fmt.Errorf("parse sample %q: %w", raw, err)
+	}
+	if math.IsNaN(value) || math.IsInf(value, 0) {
+		return 0, ErrNoData
+	}
+	return value, nil
 }

@@ -138,13 +138,18 @@ func (s Summary) CostPerCoreMonth(totalCores float64) decimal.Decimal {
 	return s.MonthlyTotal().Div(decimal.NewFromFloat(totalCores))
 }
 
+// normalizeDay returns raw as YYYY-MM-DD, or "" when it is not a date. The
+// ingest service already emits that form; the other layouts are the ones Azure
+// exports use, in case an older ingest passes them through.
 func normalizeDay(raw string) string {
-	s := strings.TrimSpace(raw)
-	if len(s) >= 10 && s[4] == '-' && s[7] == '-' {
-		return s[:10]
+	day := strings.TrimSpace(raw)
+	if i := strings.IndexAny(day, "T "); i >= 0 {
+		day = day[:i]
 	}
-	if len(s) >= 8 {
-		return s[:4] + "-" + s[4:6] + "-" + s[6:8]
+	for _, layout := range []string{time.DateOnly, "20060102", "1/2/2006"} {
+		if t, err := time.Parse(layout, day); err == nil {
+			return t.Format(time.DateOnly)
+		}
 	}
 	return ""
 }

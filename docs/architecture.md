@@ -29,7 +29,8 @@ alidade (CLI) ──► reads CRs + ingest ──► reports, diffs, TTL managem
    `ignoreNamespaces`, and computes requested CPU/memory from the pod template.
 2. It queries Prometheus for P95 usage over `lookbackWindow`.
 3. If usage falls below the configured threshold, it creates a
-   `RightsizingRecommendation` with the current and proposed requests.
+   `RightsizingRecommendation` with the current and proposed requests. It
+   withdraws the recommendation when it no longer applies.
 4. The Forgejo publisher resolves the manifest that owns a workload, then
    turns a recommendation into a pull request against the GitOps repository,
    keeping Argo CD / Flux authoritative. See

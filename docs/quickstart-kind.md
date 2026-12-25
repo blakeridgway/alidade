@@ -180,8 +180,8 @@ deployment "idle" successfully rolled out
 
 ## 5. Wait for cAdvisor metrics
 
-The operator uses `rate(container_cpu_usage_seconds_total[5m])`, so it needs
-roughly five minutes of samples before a recommendation is meaningful.
+The operator takes P95 usage over `lookbackWindow` in 5-minute steps, so it
+needs roughly five minutes of samples. It makes no recommendation without data.
 
 In one terminal, port-forward Prometheus:
 
@@ -193,11 +193,11 @@ In another terminal, poll for the workload:
 
 ```sh
 curl -sG 'http://localhost:9090/api/v1/query' \
-  --data-urlencode 'query=count(rate(container_cpu_usage_seconds_total{namespace="demo",pod=~"idle-.*",container!=""}[5m]))' \
+  --data-urlencode 'query=quantile_over_time(0.95, sum(rate(container_cpu_usage_seconds_total{namespace="demo",pod=~"idle-.*",container!=""}[5m]))[10m:5m])' \
   | jq .
 ```
 
-Before the rate is available, the result is empty:
+Before the data is available, the result is empty:
 
 ```json
 {
@@ -209,7 +209,8 @@ Before the rate is available, the result is empty:
 }
 ```
 
-After about five minutes it returns `1`:
+After five to ten minutes it returns the container's CPU usage in cores, which
+is close to zero (your value will differ):
 
 ```json
 {
@@ -219,14 +220,14 @@ After about five minutes it returns `1`:
     "result": [
       {
         "metric": {},
-        "value": [1700000000, "1"]
+        "value": [1700000000, "0.00002"]
       }
     ]
   }
 }
 ```
 
-Once you see `"1"`, stop the port-forward with `Ctrl-C` and continue. The
+Once `result` is not empty, stop the port-forward with `Ctrl-C` and continue. The
 operator talks to the in-cluster service, not this port-forward.
 
 ## 6. Apply a CostPolicy
@@ -281,8 +282,7 @@ NAME   WORKLOAD   CURRENT CPU   RECOMMENDED CPU   PHASE
 idle   idle       500           0
 ```
 
-The `PHASE` column is currently empty; the recommendation status is not populated
-yet. `RECOMMENDED CPU` is `0` because the pause container uses essentially no
+The `PHASE` column is empty because no GitOps target is configured. `RECOMMENDED CPU` is `0` because the pause container uses essentially no
 CPU. The memory recommendation will be a small value well below 128Mi.
 
 Inspect the full object:
@@ -313,7 +313,7 @@ The exact recommended memory varies with the container's working set.
 
 ### No recommendation yet?
 
-1. Confirm the metric query in step 5 returns `1`.
+1. Confirm the metric query in step 5 returns a value.
 2. Check the operator logs:
 
    ```sh
@@ -356,7 +356,7 @@ this quickstart deliberately leaves those out. See
 | `kind create cluster` fails | Docker is running and the kind version is current |
 | Prometheus pod not ready | `kubectl -n monitoring get pods`; the chart install can take a few minutes |
 | `prometheusURL` connection refused | Use the service name from `kubectl -n monitoring get svc -l app.kubernetes.io/name=prometheus` |
-| No recommendation | Wait for the step 5 query to return `1`; then delete/reapply the CostPolicy |
+| No recommendation | Wait for the step 5 query to return a value; then delete/reapply the CostPolicy |
 | Operator image not found | `docker images` and `kind load docker-image ... --name alidade-quickstart` |
 | CRD schema mismatch after upgrade | Run `make install-crds` before `helm upgrade`; Helm does not update `crds/` |
 | Port 9090 already in use | Port-forward a different local port and update the `curl` URL |

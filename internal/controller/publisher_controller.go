@@ -11,9 +11,13 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	alidadev1alpha1 "github.com/blakeridgway/alidade/api/v1alpha1"
 	"github.com/blakeridgway/alidade/internal/forgejo"
@@ -47,7 +51,10 @@ func (r *PublisherReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 
 	var rec alidadev1alpha1.RightsizingRecommendation
 	if err := r.Get(ctx, req.NamespacedName, &rec); err != nil {
-		return ctrl.Result{}, fmt.Errorf("get recommendation: %w", client.IgnoreNotFound(err))
+		if apierrors.IsNotFound(err) {
+			return ctrl.Result{}, nil
+		}
+		return ctrl.Result{}, fmt.Errorf("get recommendation: %w", err)
 	}
 	if !rec.DeletionTimestamp.IsZero() {
 		return r.cleanup(ctx, &rec)
@@ -152,6 +159,10 @@ func (r *PublisherReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	}
 
 	rec.Status.PRURL = result.URL
+	if result.UpToDate {
+		return r.finish(ctx, &rec, "AwaitingSync", "AwaitingSync",
+			fmt.Sprintf("%s already has the recommended requests; waiting for the workload to sync", result.Path))
+	}
 	if result.Existing {
 		r.event(&rec, corev1.EventTypeNormal, "PRExists", "reused "+result.URL)
 	} else {
@@ -170,7 +181,7 @@ func (r *PublisherReconciler) cleanup(ctx context.Context, rec *alidadev1alpha1.
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	if policy != nil && policy.Spec.GitOps.Provider != "" {
+	if policy != nil && !policy.Spec.DryRun && strings.EqualFold(policy.Spec.GitOps.Provider, "forgejo") {
 		if token, tokenErr := r.token(ctx, policy); tokenErr != nil {
 			r.event(rec, corev1.EventTypeWarning, "PublishFailed", tokenErr.Error())
 			logger.Error(tokenErr, "read token while deleting recommendation")
@@ -281,11 +292,33 @@ func (r *PublisherReconciler) event(rec *alidadev1alpha1.RightsizingRecommendati
 	}
 }
 
-// SetupWithManager registers the publisher with the manager.
+// SetupWithManager registers the publisher with the manager. Policy spec changes
+// requeue their recommendations so that, for example, turning dryRun off takes
+// effect without waiting for a recommendation to change.
 func (r *PublisherReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&alidadev1alpha1.RightsizingRecommendation{}).
+		Watches(&alidadev1alpha1.CostPolicy{},
+			handler.EnqueueRequestsFromMapFunc(r.recommendationsFor),
+			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Complete(r)
+}
+
+// recommendationsFor lists the recommendations a policy may publish: its own,
+// and unlabeled ones, which policyFor can resolve to any policy.
+func (r *PublisherReconciler) recommendationsFor(ctx context.Context, policy client.Object) []reconcile.Request {
+	var recs alidadev1alpha1.RightsizingRecommendationList
+	if err := r.List(ctx, &recs); err != nil {
+		log.FromContext(ctx).Error(err, "list recommendations for policy", "policy", policy.GetName())
+		return nil
+	}
+	var requests []reconcile.Request
+	for i := range recs.Items {
+		if name := recs.Items[i].Labels[PolicyLabel]; name == "" || name == policy.GetName() {
+			requests = append(requests, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&recs.Items[i])})
+		}
+	}
+	return requests
 }
 
 func helmManaged(d *appsv1.Deployment) bool {

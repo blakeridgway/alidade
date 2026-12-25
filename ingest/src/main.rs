@@ -4,6 +4,7 @@ mod store;
 
 use axum::{extract::State, routing::get, Json, Router};
 use store::Store;
+use tokio::signal::unix::{signal, SignalKind};
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -44,8 +45,25 @@ async fn main() -> anyhow::Result<()> {
     let addr = std::env::var("ALIDADE_BIND").unwrap_or_else(|_| "0.0.0.0:8090".to_string());
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     tracing::info!(addr = %addr, "alidade-ingest listening");
-    axum::serve(listener, app).await?;
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal()?)
+        .await?;
+    tracing::info!("alidade-ingest stopped");
     Ok(())
+}
+
+/// Resolves on SIGTERM or SIGINT. The service is PID 1 in its container, where
+/// signals without a handler are ignored and every rollout would wait for the
+/// kubelet to send SIGKILL.
+fn shutdown_signal() -> std::io::Result<impl std::future::Future<Output = ()>> {
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    Ok(async move {
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = interrupt.recv() => {}
+        }
+    })
 }
 
 async fn costs(State(store): State<Store>) -> Json<Vec<normalize::CostRecord>> {

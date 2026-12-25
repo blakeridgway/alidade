@@ -58,7 +58,8 @@ Publishing is idempotent: the rendered content hash is part of the branch name
 and PR body, an equivalent open PR is reused, and older PRs for the same
 workload are closed. The operator also closes the PR once the live requests
 meet the recommendation and cleans up open PRs when the recommendation is
-deleted.
+deleted. If the base branch already has the recommended values, the phase is
+`AwaitingSync` and no PR is opened.
 
 | Field | Notes |
 |---|---|
@@ -106,6 +107,13 @@ deleted.
   live workload.
 - The operator treats missing Prometheus data as neutral: it uses the current
   request rather than recommending a cut.
+- CPU and memory are judged separately. A resource at or above its threshold
+  keeps its current request, and a recommendation never raises a request.
+- Once a recommendation exists, changes under 10% (or 5m CPU and 1Mi memory) do
+  not replace it, so normal drift in P95 usage does not reopen pull requests.
+- A recommendation is deleted, and its open PR closed, when the workload's usage
+  recovers or the workload is deleted, ignored, or scaled to zero. Missing data
+  and failed queries never withdraw a recommendation.
 
 See [attribution.md](attribution.md) for the cost model and
 [architecture.md](architecture.md) for the reconcile loop.
