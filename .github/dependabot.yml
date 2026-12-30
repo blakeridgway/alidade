@@ -11,6 +11,11 @@ updates:
       minor-and-patch:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+    ignore:
+      # 0.25.3 predates k8s 0.38 support; main uses the compatible commit
+      # until controller-runtime cuts a release.
+      - dependency-name: "sigs.k8s.io/controller-runtime"
+        versions: ["0.25.3"]
 
   - package-ecosystem: cargo
     directory: "/ingest"
